@@ -23,6 +23,10 @@ export type UserWithoutPassword = Omit<
 >;
 export type UserIdentity = Pick<User, 'id' | 'role' | 'isActive'>;
 export type PasswordResetTarget = Pick<User, 'id' | 'email' | 'isActive'>;
+export type PublicProfileUser = Pick<
+  User,
+  'id' | 'username' | 'image' | 'createdAt'
+>;
 
 @Injectable()
 export class UsersService {
@@ -161,6 +165,29 @@ export class UsersService {
       where: { id },
       select: { id: true, role: true, isActive: true },
     });
+  }
+
+  async findActivePublicProfileUser(
+    id: string,
+  ): Promise<PublicProfileUser | null> {
+    const user = await this.userRepository.findOne({
+      where: { id },
+      select: {
+        id: true,
+        username: true,
+        image: true,
+        createdAt: true,
+        isActive: true,
+      },
+    });
+    if (!user?.isActive) return null;
+
+    return {
+      id: user.id,
+      username: user.username,
+      image: user.image,
+      createdAt: user.createdAt,
+    };
   }
 
   countUsers(): Promise<number> {

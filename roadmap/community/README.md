@@ -5,6 +5,9 @@
 ## Documentos relacionados
 
 - [Roadmap de Community](community.md) — migración estructural y saneamiento de Comments, Requests, Favorites, Pendings y Rates; estado cerrado con decisiones diferidas preservadas.
+- [PERF-01 — Perfil público musical](perf-01-public-profile.md) — auditoría y definición completadas.
+- [PERF-02a — Implementación backend del perfil histórico](perf-02a-public-profile-implementation.md) — completada y aceptada tras validación unitaria, PostgreSQL y controles generales.
+- [PERF-02b — Ranking anual público de discos](perf-02b-public-album-ranking.md) — implementación backend en revisión.
 - [Inventario de Community](../../docs/architecture/community-inventory.md) — detalle de inventario relacionado con A.1 y actualizado con la decisión de acceso.
 
 ## Ubicación actual

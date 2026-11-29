@@ -445,6 +445,52 @@ describe('UsersService account and user flows', () => {
     });
   });
 
+  it('selects only public profile fields and hides inactive accounts', async () => {
+    const createdAt = new Date('2024-06-01T00:00:00.000Z');
+    userRepository.findOne
+      .mockResolvedValueOnce(
+        makeUser({
+          id: 'user-1',
+          username: 'listener',
+          image: null,
+          createdAt,
+          isActive: true,
+          email: 'private@example.test',
+          role: ValidRoles.superadmin,
+          notes: 'private note',
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeUser({
+          id: 'user-2',
+          username: 'inactive',
+          isActive: false,
+        }),
+      );
+
+    await expect(
+      service.findActivePublicProfileUser('user-1'),
+    ).resolves.toEqual({
+      id: 'user-1',
+      username: 'listener',
+      image: null,
+      createdAt,
+    });
+    await expect(
+      service.findActivePublicProfileUser('user-2'),
+    ).resolves.toBeNull();
+    expect(userRepository.findOne).toHaveBeenNthCalledWith(1, {
+      where: { id: 'user-1' },
+      select: {
+        id: true,
+        username: true,
+        image: true,
+        createdAt: true,
+        isActive: true,
+      },
+    });
+  });
+
   it('exposes the account count through the Users ownership boundary', async () => {
     userRepository.count.mockResolvedValue(12);
 

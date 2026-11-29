@@ -27,9 +27,15 @@ import { RatesFeaturedDiscService } from './stats/rates-featured-disc.service';
 import { RatesControversialDiscsService } from './stats/rates-controversial-discs.service';
 import { RatesGalaxyDiscsService } from './stats/rates-galaxy-discs.service';
 import { RatesAnnualStatisticsService } from './stats/rates-annual-statistics.service';
+import { PublicProfileController } from './public-profile/public-profile.controller';
+import { PublicProfileService } from './public-profile/public-profile.service';
 
 @Module({
-  controllers: [RatesController, RatesArtistLastfmController], // Controladores que gestionan las rutas
+  controllers: [
+    RatesController,
+    RatesArtistLastfmController,
+    PublicProfileController,
+  ], // Controladores que gestionan las rutas
   providers: [
     RatesService,
     RatesStatsService,
@@ -42,6 +48,7 @@ import { RatesAnnualStatisticsService } from './stats/rates-annual-statistics.se
     RatesControversialDiscsService,
     RatesGalaxyDiscsService,
     RatesAnnualStatisticsService,
+    PublicProfileService,
     RatesHistoryService,
     HistoricalRatesStatsService,
     RatesRandomSelectionService,
