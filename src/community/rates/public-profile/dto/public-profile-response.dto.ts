@@ -34,3 +34,8 @@ export interface PublicProfileResponseDto {
   favoriteGenres: PublicProfileGenreDto[];
   recentRatings: Array<PublicProfileAlbumDto & { lastActivityAt: string }>;
 }
+
+export interface PublicProfileAlbumRankingResponseDto {
+  year: number;
+  items: PublicProfileAlbumDto[];
+}

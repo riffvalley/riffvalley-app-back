@@ -3,13 +3,16 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UsersService } from 'src/identity/users/users.service';
 import { Rate } from '../entities/rate.entity';
+import { RatesGalaxyDiscsService } from '../stats/rates-galaxy-discs.service';
+import { PublicProfileAlbumRankingQueryDto } from './dto/public-profile-album-ranking-query.dto';
+import { mapPublicProfileAlbum } from './helpers/map-public-profile-album';
 import {
   PublicProfileQueryDto,
   PUBLIC_PROFILE_ALBUM_DEFAULT_LIMIT,
   PUBLIC_PROFILE_GENRE_DEFAULT_LIMIT,
 } from './dto/public-profile-query.dto';
 import {
-  PublicProfileAlbumDto,
+  PublicProfileAlbumRankingResponseDto,
   PublicProfileGenreDto,
   PublicProfileResponseDto,
 } from './dto/public-profile-response.dto';
@@ -156,7 +159,27 @@ export class PublicProfileService {
     >,
     @InjectRepository(Rate)
     private readonly rateRepository: Pick<Repository<Rate>, 'query'>,
+    @Inject(RatesGalaxyDiscsService)
+    private readonly galaxyDiscs: Pick<
+      RatesGalaxyDiscsService,
+      'selectForPublicProfile'
+    >,
   ) {}
+
+  async getAlbumRanking(
+    userId: string,
+    query: PublicProfileAlbumRankingQueryDto,
+  ): Promise<PublicProfileAlbumRankingResponseDto> {
+    const user = await this.usersService.findActivePublicProfileUser(userId);
+    if (!user) throw new NotFoundException('Public profile not found');
+
+    const year = query.year;
+    const limit = query.limit;
+    return {
+      year,
+      items: await this.galaxyDiscs.selectForPublicProfile(userId, year, limit),
+    };
+  }
 
   async getPublicProfile(
     userId: string,
@@ -202,31 +225,14 @@ export class PublicProfileService {
         distinctArtistCount: Number(summary.distinctArtistCount),
         distinctGenreCount: Number(summary.distinctGenreCount),
       },
-      allTimeFavoriteAlbums: albumRows.map(mapAlbum),
+      allTimeFavoriteAlbums: albumRows.map(mapPublicProfileAlbum),
       favoriteGenres: genreRows.map(mapGenre),
       recentRatings: recentRows.map((row) => ({
-        ...mapAlbum(row),
+        ...mapPublicProfileAlbum(row),
         lastActivityAt: row.lastActivityAt,
       })),
     };
   }
-}
-
-function mapAlbum(row: AlbumRow): PublicProfileAlbumDto {
-  if ((row.artistId === null) !== (row.artistName === null)) {
-    throw new Error('Public profile artist identity and name are inconsistent');
-  }
-
-  return {
-    discId: row.discId,
-    title: row.title,
-    coverUrl: row.coverUrl,
-    artist:
-      row.artistId === null
-        ? null
-        : { id: row.artistId, name: requireValue(row.artistName) },
-    rating: Number(row.rating),
-  };
 }
 
 function mapGenre(row: GenreRow): PublicProfileGenreDto {
@@ -235,11 +241,4 @@ function mapGenre(row: GenreRow): PublicProfileGenreDto {
     name: row.name,
     ratedDiscCount: Number(row.ratedDiscCount),
   };
-}
-
-function requireValue(value: string | null): string {
-  if (value === null) {
-    throw new Error('Artist name must be present when its identity exists');
-  }
-  return value;
 }

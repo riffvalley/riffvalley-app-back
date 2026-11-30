@@ -16,6 +16,7 @@ import { JwtStrategy } from 'src/identity/authorization/strategies/jwt.strategy'
 import { ValidRoles } from 'src/identity/authorization/interfaces/valid-roles';
 import { PublicProfileController } from '../public-profile.controller';
 import { PublicProfileService } from '../public-profile.service';
+import { getPublicProfileCurrentYear } from '../dto/public-profile-album-ranking-query.dto';
 
 describe('GET /api/users/:userId/public-profile authorization', () => {
   const secret = 'public-profile-http-test-secret';
@@ -23,7 +24,10 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
     findById: jest.fn<Promise<User | null>, [string]>(),
     findIdentityById: jest.fn<Promise<User | null>, [string]>(),
   };
-  const publicProfileService = { getPublicProfile: jest.fn() };
+  const publicProfileService = {
+    getPublicProfile: jest.fn(),
+    getAlbumRanking: jest.fn(),
+  };
   let app: INestApplication;
   let moduleRef: TestingModule;
   let jwtService: JwtService;
@@ -86,9 +90,17 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
       favoriteGenres: [],
       recentRatings: [],
     });
+    publicProfileService.getAlbumRanking.mockResolvedValue({
+      year: 2026,
+      items: [],
+    });
   });
 
-  function getWithUserToken(sessionUserId: string, profileUserId: string) {
+  function getWithUserToken(
+    sessionUserId: string,
+    profileUserId: string,
+    subroute = '',
+  ) {
     const token = jwtService.sign({
       id: sessionUserId,
       username: 'listener',
@@ -96,7 +108,7 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
       credentialVersion: 0,
     } satisfies JwtPayload);
     return request(app.getHttpServer())
-      .get(`/api/users/${profileUserId}/public-profile`)
+      .get(`/api/users/${profileUserId}/public-profile${subroute}`)
       .set('Authorization', `Bearer ${token}`);
   }
 
@@ -105,6 +117,13 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
       .get('/api/users/123e4567-e89b-42d3-a456-426614174111/public-profile')
       .expect(401);
     expect(publicProfileService.getPublicProfile).not.toHaveBeenCalled();
+
+    await request(app.getHttpServer())
+      .get(
+        '/api/users/123e4567-e89b-42d3-a456-426614174111/public-profile/album-ranking',
+      )
+      .expect(401);
+    expect(publicProfileService.getAlbumRanking).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -163,5 +182,61 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
     await getWithUserToken(profileId, profileId)
       .query({ genreLimit: 13 })
       .expect(400);
+  });
+
+  it.each([
+    [
+      'own profile',
+      '123e4567-e89b-42d3-a456-426614174111',
+      '123e4567-e89b-42d3-a456-426614174111',
+    ],
+    [
+      'another user profile',
+      '123e4567-e89b-42d3-a456-426614174111',
+      '123e4567-e89b-42d3-a456-426614174222',
+    ],
+  ])(
+    'allows a standard authenticated user to read the annual ranking for the %s',
+    async (_label, sessionUserId, targetId) => {
+      await getWithUserToken(sessionUserId, targetId, '/album-ranking').expect(
+        200,
+      );
+
+      expect(publicProfileService.getAlbumRanking).toHaveBeenCalledWith(
+        targetId,
+        expect.objectContaining({
+          year: getPublicProfileCurrentYear(),
+          limit: 5,
+        }),
+      );
+    },
+  );
+
+  it('validates annual year, maximum limit, and maps inactive users to 404', async () => {
+    const profileId = '123e4567-e89b-42d3-a456-426614174111';
+    const token = jwtService.sign({
+      id: profileId,
+      username: 'listener',
+      role: ValidRoles.user,
+      credentialVersion: 0,
+    } satisfies JwtPayload);
+    const requestRanking = (year: number, limit: number) =>
+      request(app.getHttpServer())
+        .get(`/api/users/${profileId}/public-profile/album-ranking`)
+        .set('Authorization', `Bearer ${token}`)
+        .query({ year, limit });
+
+    await requestRanking(2024, 5).expect(400);
+    await requestRanking(getPublicProfileCurrentYear() + 1, 5).expect(400);
+    await requestRanking(getPublicProfileCurrentYear(), 13).expect(400);
+    await requestRanking(2025, 12).expect(200);
+    expect(publicProfileService.getAlbumRanking).toHaveBeenCalledWith(
+      profileId,
+      expect.objectContaining({ year: 2025, limit: 12 }),
+    );
+    publicProfileService.getAlbumRanking.mockRejectedValueOnce(
+      new NotFoundException(),
+    );
+    await requestRanking(getPublicProfileCurrentYear(), 5).expect(404);
   });
 });
