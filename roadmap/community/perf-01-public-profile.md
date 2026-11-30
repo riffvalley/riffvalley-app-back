@@ -221,6 +221,22 @@ Estimación inicial, sin mediciones de producción:
 - Conservar la semántica y orden aprobados, con cinco resultados por defecto y máximo doce.
 - **Estado:** completada y aceptada tras auditoría final y verificaciones.
 
+### PERF-02c.1 — Backend: corrección de cohortes anuales de Comunidad
+
+- **Repositorio:** riffvalley-app-back.
+- Unificar la elegibilidad anual de Comunidad con las poblaciones existentes de Rates: Rate para 2025–2026 y eventos `set` iniciales desde 2027.
+- Conservar los contratos de Comunidad y sus métricas; corregir únicamente la población de actividad anual.
+- **Estado:** completada y aceptada funcionalmente; véase [PERF-02c.1](perf-02c1-community-annual-cohorts.md). La evaluación de rendimiento representativa pendiente se documenta en PERF-02c.2.
+
+### PERF-02c.2 — Backend: perfil público por periodo y posición comunitaria
+
+- **Repositorio:** riffvalley-app-back.
+- Depende de PERF-02c.1, ya completada.
+- Incorporar selector anual/all, agregaciones por periodo y posición de Comunidad reutilizando las poblaciones compartidas.
+- Mantener el endpoint anual de discos mientras se coordina la adaptación frontend.
+- Completar la evaluación de rendimiento de PERF-02c.1 con PostgreSQL local desechable, datos sintéticos representativos y `EXPLAIN ANALYZE`.
+- **Estado:** implementación backend en curso; sin adaptación frontend.
+
 ### PERF-03 — Interfaz del perfil
 
 - **Repositorio:** riffvalley-app-front.

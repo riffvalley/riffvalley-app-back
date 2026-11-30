@@ -180,6 +180,8 @@ No hay parámetro `timeZone` en este endpoint.
 - Results sort by score descending, title ascending, disc ID ascending. PostgreSQL applies `LIMIT`.
 - The yearly request does not fetch or recalculate the historical profile blocks.
 
+PERF-02c.1 aligns Community's annual eligibility filters with these shared cohort populations. The existing profile endpoints and their response contracts remain unchanged by that correction. Community aggregate metrics may retain metric-specific score semantics while sharing the same annual eligibility.
+
 ## Vacíos y errores
 
 - A valid profile with no rated discs returns `200`, zero summary counts, `averageRating: null`, and empty `allTimeFavoriteAlbums`, `favoriteGenres`, and `recentRatings` arrays.

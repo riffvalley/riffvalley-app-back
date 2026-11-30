@@ -133,7 +133,7 @@ describe('RatesCurrentScoresService', () => {
     expect(sql).toContain('event.previous_value IS NULL');
     expect(sql).toContain('event.new_value IS NOT NULL');
     expect(sql).toContain('MAX("occurredAt") AS "eligibleAt"');
-    expect(sql).toContain('GROUP BY "discId"');
+    expect(sql).toContain('GROUP BY "userId", "discId"');
     expect(sql).toContain(
       'INNER JOIN rate ON rate."discId" = eligible_discs."discId"',
     );
