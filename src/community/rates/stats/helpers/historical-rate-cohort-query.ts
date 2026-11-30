@@ -4,13 +4,27 @@ import { getHistoricalMadridYearBounds } from './historical-madrid-year-bounds';
 export interface HistoricalRateCohortQuery {
   year: 2025 | 2026;
   eligibleRateRowsCte: string;
-  parameters: [string, string, string, string, string, string, string];
+  parameters: unknown[];
 }
 
 /** Shared population filter for the historical selector and its aggregations. */
 export function getHistoricalRateCohortQuery(
   userId: string,
   year: number,
+): HistoricalRateCohortQuery {
+  return buildHistoricalRateCohortQuery(year, userId);
+}
+
+/** Shared historical cohort for community-wide aggregates and rankings. */
+export function getHistoricalRateCohortQueryForAllUsers(
+  year: number,
+): HistoricalRateCohortQuery {
+  return buildHistoricalRateCohortQuery(year);
+}
+
+function buildHistoricalRateCohortQuery(
+  year: number,
+  userId?: string,
 ): HistoricalRateCohortQuery {
   if (year !== 2025 && year !== 2026) {
     throw new BadRequestException(
@@ -19,12 +33,16 @@ export function getHistoricalRateCohortQuery(
   }
 
   const bounds = getHistoricalMadridYearBounds(year);
+  const userFilter = userId === undefined ? '' : 'rate."userId" = $1 AND';
+  const offset = userId === undefined ? 0 : 1;
+  const parameter = (index: number) => `$${index + offset}`;
   return {
     year,
     eligibleRateRowsCte: `
       eligible_rate_rows AS (
         SELECT
           rate.id AS "rateId",
+          rate."userId" AS "userId",
           rate."discId" AS "discId",
           disc."releaseDate"::text AS "releaseDate",
           CASE
@@ -37,19 +55,19 @@ export function getHistoricalRateCohortQuery(
           rate."createdAt" AS "createdAt"
         FROM rate
         INNER JOIN disc ON disc.id = rate."discId"
-        WHERE rate."userId" = $1
-          AND disc."releaseDate" >= $2::date
-          AND disc."releaseDate" < $3::date
+        WHERE ${userFilter}
+          disc."releaseDate" >= ${parameter(1)}::date
+          AND disc."releaseDate" < ${parameter(2)}::date
           AND CASE
             WHEN pg_typeof(rate."createdAt") = 'timestamp with time zone'::regtype
-              THEN rate."createdAt" >= $6::timestamptz
-                AND rate."createdAt" < $7::timestamptz
-            ELSE rate."createdAt" >= $4::timestamp without time zone
-              AND rate."createdAt" < $5::timestamp without time zone
+              THEN rate."createdAt" >= ${parameter(5)}::timestamptz
+                AND rate."createdAt" < ${parameter(6)}::timestamptz
+            ELSE rate."createdAt" >= ${parameter(3)}::timestamp without time zone
+              AND rate."createdAt" < ${parameter(4)}::timestamp without time zone
           END
       )`,
     parameters: [
-      userId,
+      ...(userId === undefined ? [] : [userId]),
       bounds.releaseDateStart,
       bounds.releaseDateEnd,
       bounds.rateCreatedAtStartLocal,

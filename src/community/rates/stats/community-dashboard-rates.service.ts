@@ -3,6 +3,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Rate } from '../entities/rate.entity';
 import { RateVoteEvent } from '../entities/rate-vote-event.entity';
+import { getCurrentScorePopulationQueryForAllUsers } from './helpers/current-score-population-query';
+import {
+  buildCommunityRateRankingCtes,
+  COMMUNITY_RATE_RANKING_ORDER,
+} from './helpers/community-rate-ranking-query';
+import { getEventSetCohortQueryForAllUsers } from './helpers/event-set-cohort-query';
 import {
   CommunityDashboardRankingsResponse,
   CommunityDashboardRatesStatsResponse,
@@ -24,38 +30,11 @@ type DistributionRow = { bucket: string; count: number | string };
 type GenreRow = { id: string; name: string; ratedDiscs: number | string };
 type StreakRow = { userId: string; username: string; days: number | string };
 
-const VOTES_CTE = `
-  WITH bounds AS (
-    SELECT make_date($1::int, 1, 1) AS year_start,
-      make_date($1::int + 1, 1, 1) AS year_end
-  ), votes AS (
-    SELECT DISTINCT ON (r."userId", r."discId")
-      r."userId" AS user_id, r."discId" AS disc_id, r.rate::numeric AS value,
-      d."genreId" AS genre_id
-    FROM rate r
-    JOIN disc d ON d.id = r."discId"
-    CROSS JOIN bounds
-    WHERE r.rate IS NOT NULL
-      AND d."releaseDate" >= bounds.year_start
-      AND d."releaseDate" < bounds.year_end
-    ORDER BY r."userId", r."discId", COALESCE(r."editedAt", r."createdAt") DESC, r.id DESC
-  )`;
-
-const EVENTS_CTE = `
-  WITH bounds AS (
-    SELECT make_date($1::int, 1, 1)::timestamp AT TIME ZONE 'Europe/Madrid' AS year_start,
-      make_date($1::int + 1, 1, 1)::timestamp AT TIME ZONE 'Europe/Madrid' AS year_end
-  ), votes AS (
-    SELECT event.user_id, event.disc_id, event.new_value::numeric AS value,
-      d."genreId" AS genre_id
-    FROM rate_vote_events event
-    LEFT JOIN disc d ON d.id = event.disc_id
-    CROSS JOIN bounds
-    WHERE event.event_type = 'set'
-      AND event.new_value IS NOT NULL
-      AND event.occurred_at >= bounds.year_start
-      AND event.occurred_at < bounds.year_end
-  )`;
+interface CommunityVotesPopulation {
+  repository: 'rate' | 'event';
+  ctes: string;
+  parameters: unknown[];
+}
 
 @Injectable()
 export class CommunityDashboardRatesService {
@@ -87,10 +66,11 @@ export class CommunityDashboardRatesService {
   }
 
   async getStats(year: number): Promise<CommunityDashboardRatesStatsResponse> {
+    const population = getCommunityVotesPopulation(year);
     const [summary, distribution, genres, currentStreaks] = await Promise.all([
-      this.getYearSummary(year),
-      this.getYearDistribution(year),
-      this.getTopGenres(year),
+      this.getYearSummary(population),
+      this.getYearDistribution(population),
+      this.getTopGenres(population),
       this.getCurrentStreaks(),
     ]);
     return {
@@ -102,41 +82,27 @@ export class CommunityDashboardRatesService {
     };
   }
 
-  private async getHistoricalRateRanking(
-    year: number,
-  ): Promise<UserCountRow[]> {
-    return this.rateRepository.query(
-      `WITH bounds AS (
-        SELECT make_date($1::int, 1, 1) AS year_start,
-          make_date($1::int + 1, 1, 1) AS year_end
-      )
-      SELECT u.id AS "userId", u.username, COUNT(DISTINCT r."discId")::int AS count
-      FROM rate r JOIN "users" u ON u.id = r."userId"
-      JOIN disc d ON d.id = r."discId" CROSS JOIN bounds
-      WHERE r.rate IS NOT NULL AND d."releaseDate" >= bounds.year_start
-        AND d."releaseDate" < bounds.year_end
-      GROUP BY u.id, u.username
-      ORDER BY count DESC, u.username ASC, u.id ASC LIMIT 20`,
-      [year],
+  private async getAnnualRatesRanking(year: number): Promise<UserCountRow[]> {
+    const population = getCurrentScorePopulationQueryForAllUsers(year);
+    const repository =
+      population.repository === 'rate'
+        ? this.rateRepository
+        : this.eventRepository;
+    return repository.query(
+      `${buildCommunityRateRankingCtes(population)}
+      SELECT "userId", username, count
+      FROM ranked_users
+      ORDER BY ${COMMUNITY_RATE_RANKING_ORDER} LIMIT 20`,
+      population.parameters,
     ) as Promise<UserCountRow[]>;
   }
 
-  private async getEventRateRanking(year: number): Promise<UserCountRow[]> {
-    return this.eventRepository.query(
-      `WITH bounds AS (
-        SELECT make_date($1::int, 1, 1)::timestamp AT TIME ZONE 'Europe/Madrid' AS year_start,
-          make_date($1::int + 1, 1, 1)::timestamp AT TIME ZONE 'Europe/Madrid' AS year_end
-      )
-      SELECT u.id AS "userId", u.username, COUNT(DISTINCT event.disc_id)::int AS count
-      FROM rate_vote_events event JOIN "users" u ON u.id = event.user_id
-      CROSS JOIN bounds
-      WHERE event.event_type = 'set' AND event.disc_id IS NOT NULL
-        AND event.new_value IS NOT NULL
-        AND event.occurred_at >= bounds.year_start AND event.occurred_at < bounds.year_end
-      GROUP BY u.id, u.username
-      ORDER BY count DESC, u.username ASC, u.id ASC LIMIT 20`,
-      [year],
-    ) as Promise<UserCountRow[]>;
+  private getHistoricalRateRanking(year: number): Promise<UserCountRow[]> {
+    return this.getAnnualRatesRanking(year);
+  }
+
+  private getEventRateRanking(year: number): Promise<UserCountRow[]> {
+    return this.getAnnualRatesRanking(year);
   }
 
   private async getCoverRanking(year: number): Promise<UserCountRow[]> {
@@ -156,22 +122,26 @@ export class CommunityDashboardRatesService {
     ) as Promise<UserCountRow[]>;
   }
 
-  private async getYearSummary(year: number): Promise<{
+  private async getYearSummary(population: CommunityVotesPopulation): Promise<{
     ratedDiscs: number;
     participatingUsers: number;
     averageRating: number | null;
   }> {
-    const cte = year < 2027 ? VOTES_CTE : EVENTS_CTE;
-    const rows = (await this.rateRepository.query(
-      `${cte}, per_disc AS (
-        SELECT disc_id, AVG(value) AS mean_rating FROM votes
-        WHERE disc_id IS NOT NULL GROUP BY disc_id
+    const repository =
+      population.repository === 'rate'
+        ? this.rateRepository
+        : this.eventRepository;
+    const rows = (await repository.query(
+      `${population.ctes}, per_disc AS (
+        SELECT disc_id, AVG(value) AS mean_rating
+        FROM votes
+        GROUP BY disc_id
       )
       SELECT COUNT(DISTINCT votes.disc_id)::int AS "ratedDiscs",
         COUNT(DISTINCT votes.user_id)::int AS "participatingUsers",
         (SELECT AVG(mean_rating) FROM per_disc) AS "averageRating"
       FROM votes`,
-      [year],
+      population.parameters,
     )) as SummaryRow[];
     return {
       ratedDiscs: Number(rows[0]?.ratedDiscs ?? 0),
@@ -182,11 +152,14 @@ export class CommunityDashboardRatesService {
   }
 
   private async getYearDistribution(
-    year: number,
+    population: CommunityVotesPopulation,
   ): Promise<CommunityDashboardRatesStatsResponse['ratingDistribution']> {
-    const cte = year < 2027 ? VOTES_CTE : EVENTS_CTE;
-    const rows = (await this.rateRepository.query(
-      `${cte}, bins(label, lower_bound, upper_bound, lower_inclusive, upper_inclusive) AS (
+    const repository =
+      population.repository === 'rate'
+        ? this.rateRepository
+        : this.eventRepository;
+    const rows = (await repository.query(
+      `${population.ctes}, bins(label, lower_bound, upper_bound, lower_inclusive, upper_inclusive) AS (
         VALUES ('0-1', 0::numeric, 1::numeric, true, true),
           ('>1-3', 1, 3, false, true), ('>3-5', 3, 5, false, true),
           ('>5-7', 5, 7, false, true), ('>7-10', 7, 10, false, false),
@@ -197,7 +170,7 @@ export class CommunityDashboardRatesService {
         (votes.value > bins.lower_bound OR (bins.lower_inclusive AND votes.value = bins.lower_bound))
         AND (votes.value < bins.upper_bound OR (bins.upper_inclusive AND votes.value = bins.upper_bound))
       GROUP BY bins.label, bins.lower_bound ORDER BY bins.lower_bound`,
-      [year],
+      population.parameters,
     )) as DistributionRow[];
     const labels = [
       {
@@ -260,16 +233,19 @@ export class CommunityDashboardRatesService {
   }
 
   private async getTopGenres(
-    year: number,
+    population: CommunityVotesPopulation,
   ): Promise<CommunityDashboardRatesStatsResponse['topGenres']> {
-    const cte = year < 2027 ? VOTES_CTE : EVENTS_CTE;
-    const rows = (await this.rateRepository.query(
-      `${cte}
+    const repository =
+      population.repository === 'rate'
+        ? this.rateRepository
+        : this.eventRepository;
+    const rows = (await repository.query(
+      `${population.ctes}
       SELECT genre.id, genre.name, COUNT(DISTINCT votes.disc_id)::int AS "ratedDiscs"
       FROM votes JOIN genre ON genre.id = votes.genre_id
       GROUP BY genre.id, genre.name
       ORDER BY "ratedDiscs" DESC, genre.name ASC, genre.id ASC LIMIT 5`,
-      [year],
+      population.parameters,
     )) as GenreRow[];
     return rows.map((row) => ({
       id: String(row.id),
@@ -304,4 +280,52 @@ export class CommunityDashboardRatesService {
       days: Number(row.days),
     }));
   }
+}
+
+function getCommunityVotesPopulation(year: number): CommunityVotesPopulation {
+  if (year <= 2026) {
+    const population = getCurrentScorePopulationQueryForAllUsers(year);
+    return {
+      repository: 'rate',
+      ctes: `WITH ${population.ctes}, votes AS (
+        SELECT current_scores."userId" AS user_id,
+          current_scores."discId" AS disc_id,
+          current_scores."currentRate"::numeric AS value,
+          disc."genreId" AS genre_id
+        FROM current_scores
+        INNER JOIN disc ON disc.id = current_scores."discId"
+        WHERE current_scores."currentRate" IS NOT NULL
+          AND current_scores."currentRate" >= 0
+          AND current_scores."currentRate" <= 10
+      )`,
+      parameters: population.parameters,
+    };
+  }
+
+  const population = getEventSetCohortQueryForAllUsers(year);
+  return {
+    repository: 'event',
+    ctes: `WITH ${population.eligibleSetEventsCte}, ranked_votes AS (
+      SELECT eligible_set_events."userId" AS user_id,
+        eligible_set_events."discId" AS disc_id,
+        event.new_value::numeric AS value,
+        disc."genreId" AS genre_id,
+        ROW_NUMBER() OVER (
+          PARTITION BY eligible_set_events."userId", eligible_set_events."discId"
+          ORDER BY eligible_set_events."occurredAt" DESC,
+            eligible_set_events."eventId" DESC
+        ) AS duplicate_position
+      FROM eligible_set_events
+      INNER JOIN rate_vote_events event
+        ON event.id = eligible_set_events."eventId"
+      INNER JOIN disc ON disc.id = eligible_set_events."discId"
+      WHERE event.new_value >= 0
+        AND event.new_value <= 10
+    ), votes AS (
+      SELECT user_id, disc_id, value, genre_id
+      FROM ranked_votes
+      WHERE duplicate_position = 1
+    )`,
+    parameters: population.parameters,
+  };
 }

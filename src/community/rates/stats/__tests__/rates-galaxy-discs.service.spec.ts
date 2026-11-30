@@ -167,7 +167,7 @@ describe('RatesGalaxyDiscsService', () => {
     await service.selectForUser('user-id', 2027, 'Europe/Madrid');
     const [sql, parameters] = eventQuery.mock.calls[0];
     expect(sql).toContain("event.event_type = 'set'");
-    expect(sql).toContain('GROUP BY "discId"');
+    expect(sql).toContain('GROUP BY "userId", "discId"');
     expect(sql).toContain('WHERE current_position = 1');
     expect(sql).toContain(
       'ORDER BY rate."editedAt" DESC NULLS LAST, rate."createdAt" DESC, rate.id DESC',

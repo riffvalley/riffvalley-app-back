@@ -26,17 +26,24 @@ describe('CommunityDashboardRatesService', () => {
     });
     expect(events.query).not.toHaveBeenCalled();
     expect(rates.query.mock.calls[0][0]).toContain(
-      'COUNT(DISTINCT r."discId")',
+      'COUNT(DISTINCT current_scores."discId")',
     );
-    expect(rates.query.mock.calls[0][0]).toContain('r.rate IS NOT NULL');
+    expect(rates.query.mock.calls[0][0]).toContain('currentRate" >= 0');
     expect(rates.query.mock.calls[0][0]).toContain(
-      'ORDER BY count DESC, u.username ASC, u.id ASC',
+      'disc."releaseDate" >= $1::date',
     );
+    expect(rates.query.mock.calls[0][0]).toContain(
+      'rate."createdAt" >= $5::timestamptz',
+    );
+    expect(rates.query.mock.calls[0][0]).toContain(
+      'ORDER BY count DESC, username ASC, "userId" ASC',
+    );
+    expect(rates.query.mock.calls[0][0]).toContain('LIMIT 20');
     expect(rates.query.mock.calls[1][0]).toContain('r.cover IS NOT NULL');
     expect(rates.query.mock.calls[1][0]).toContain('COUNT(r.id)::int');
   });
 
-  it('uses only Madrid-year set events for 2027 musical ranking', async () => {
+  it('uses the shared UTC set-event cohort for the 2027 musical ranking', async () => {
     events.query.mockResolvedValueOnce([
       { userId: 'u1', username: 'A', count: '2' },
     ]);
@@ -47,10 +54,19 @@ describe('CommunityDashboardRatesService', () => {
     expect(result.topUsersByRates[0].rateCount).toBe(2);
     const sql = String(events.query.mock.calls[0][0]);
     expect(sql).toContain("event.event_type = 'set'");
-    expect(sql).toContain('COUNT(DISTINCT event.disc_id)');
-    expect(sql).toContain("AT TIME ZONE 'Europe/Madrid'");
-    expect(sql).not.toContain("event.event_type = 'change'");
+    expect(sql).toContain('COUNT(DISTINCT current_scores."discId")');
+    expect(sql).toContain('event.previous_value IS NULL');
     expect(sql).toContain('event.new_value IS NOT NULL');
+    expect(sql).toContain('disc."releaseDate" >= $1::date');
+    expect(sql).toContain('event.occurred_at >= $3::timestamptz');
+    expect(sql).toContain('event.new_value IS NOT NULL');
+    expect(sql).toContain('LIMIT 20');
+    expect(events.query.mock.calls[0][1]).toEqual([
+      '2027-01-01',
+      '2028-01-01',
+      new Date('2027-01-01T00:00:00.000Z'),
+      new Date('2028-01-01T00:00:00.000Z'),
+    ]);
   });
 
   it('keeps historical modal aggregates on current non-null unique rates and returns fixed bins', async () => {
@@ -126,10 +142,9 @@ describe('CommunityDashboardRatesService', () => {
       topGenres: [{ id: 'g1', name: 'Rock', ratedDiscs: 2 }],
     });
     expect(rates.query).toHaveBeenCalledTimes(3);
-    expect(events.query.mock.calls[0][0]).toContain("event_type = 'set'");
     expect(String(rates.query.mock.calls[0][0])).toContain('AVG(mean_rating)');
-    expect(String(rates.query.mock.calls[1][0])).toContain(
-      'DISTINCT ON (r."userId", r."discId")',
+    expect(String(rates.query.mock.calls[0][0])).toContain(
+      'rate."createdAt" >= $5::timestamptz',
     );
     const genreSql = String(rates.query.mock.calls[2][0]);
     expect(genreSql).toContain('COUNT(DISTINCT votes.disc_id)');
@@ -137,11 +152,12 @@ describe('CommunityDashboardRatesService', () => {
     expect(genreSql).toContain(
       'ORDER BY "ratedDiscs" DESC, genre.name ASC, genre.id ASC',
     );
-    expect(genreSql).toContain('r.rate IS NOT NULL');
-    expect(genreSql).not.toContain('r.rate > 0');
+    expect(genreSql).toContain('current_scores."currentRate" IS NOT NULL');
+    expect(genreSql).toContain('current_scores."currentRate" >= 0');
     expect(genreSql).not.toContain('r.cover');
-    expect(genreSql).toContain('DISTINCT ON (r."userId", r."discId")');
-    expect(genreSql).toContain('d."releaseDate" >= bounds.year_start');
+    expect(genreSql).toContain('PARTITION BY "userId", "discId"');
+    expect(genreSql).toContain('disc."releaseDate" >= $1::date');
+    expect(genreSql).toContain('rate."createdAt" >= $5::timestamptz');
   });
 
   it('returns at most five historically ranked genres with IDs and numeric counts', async () => {
@@ -174,13 +190,15 @@ describe('CommunityDashboardRatesService', () => {
   it.each([2026, 2027])(
     'returns an empty genre array when no results exist for year %s',
     async (year) => {
-      rates.query
+      const repository = year < 2027 ? rates : events;
+      repository.query
         .mockResolvedValueOnce([
           { ratedDiscs: '0', participatingUsers: '0', averageRating: null },
         ])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]);
-      events.query.mockResolvedValueOnce([]);
+      if (year >= 2027) events.query.mockResolvedValueOnce([]);
+      else events.query.mockResolvedValueOnce([]);
 
       await expect(service.getStats(year)).resolves.toMatchObject({
         year,
@@ -210,7 +228,7 @@ describe('CommunityDashboardRatesService', () => {
   });
 
   it('uses event new_value for post-2026 aggregates and computes active Madrid day streaks', async () => {
-    rates.query
+    events.query
       .mockResolvedValueOnce([
         { ratedDiscs: '1', participatingUsers: '1', averageRating: '0' },
       ])
@@ -229,23 +247,28 @@ describe('CommunityDashboardRatesService', () => {
     expect(result.topGenres).toEqual([
       { id: 'g2', name: 'Prog', ratedDiscs: 1 },
     ]);
-    const summarySql = String(rates.query.mock.calls[0][0]);
+    const summarySql = String(events.query.mock.calls[0][0]);
     expect(summarySql).toContain('event.new_value::numeric AS value');
     expect(summarySql).toContain("event.event_type = 'set'");
-    expect(summarySql).not.toContain('FROM rate r');
-    expect(summarySql).not.toContain('event.disc_id IS NOT NULL');
-    const genreSql = String(rates.query.mock.calls[2][0]);
+    expect(summarySql).toContain('event.previous_value IS NULL');
+    expect(summarySql).toContain('disc."releaseDate" >= $1::date');
+    const genreSql = String(events.query.mock.calls[2][0]);
     expect(genreSql).toContain("event.event_type = 'set'");
     expect(genreSql).toContain('event.new_value IS NOT NULL');
     expect(genreSql).not.toContain("event.event_type = 'change'");
     expect(genreSql).toContain('COUNT(DISTINCT votes.disc_id)');
-    expect(genreSql).toContain("AT TIME ZONE 'Europe/Madrid'");
+    expect(events.query.mock.calls[0][1]).toEqual([
+      '2027-01-01',
+      '2028-01-01',
+      new Date('2027-01-01T00:00:00.000Z'),
+      new Date('2028-01-01T00:00:00.000Z'),
+    ]);
     expect(genreSql).toContain('LIMIT 5');
     expect(genreSql).toContain(
       'ORDER BY "ratedDiscs" DESC, genre.name ASC, genre.id ASC',
     );
-    expect(genreSql).not.toContain('d."releaseDate"');
-    const streakSql = String(events.query.mock.calls[0][0]);
+    expect(genreSql).toContain('disc."releaseDate" >= $1::date');
+    const streakSql = String(events.query.mock.calls[3][0]);
     expect(streakSql).toContain("AT TIME ZONE 'Europe/Madrid'");
     expect(streakSql).toContain(
       'ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY activity_day)',

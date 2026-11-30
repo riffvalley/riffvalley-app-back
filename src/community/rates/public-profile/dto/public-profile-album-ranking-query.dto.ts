@@ -11,12 +11,12 @@ import {
   PUBLIC_PROFILE_ALBUM_DEFAULT_LIMIT,
   PUBLIC_PROFILE_BLOCK_MAX_LIMIT,
 } from './public-profile-query.dto';
+import {
+  getPublicProfileCurrentYear,
+  PUBLIC_PROFILE_FIRST_RANKING_YEAR,
+} from './public-profile-period.constants';
 
-export const PUBLIC_PROFILE_FIRST_RANKING_YEAR = 2025;
-
-export function getPublicProfileCurrentYear(): number {
-  return new Date().getUTCFullYear();
-}
+export { getPublicProfileCurrentYear, PUBLIC_PROFILE_FIRST_RANKING_YEAR };
 
 function IsSupportedRankingYear(
   options?: ValidationOptions,
