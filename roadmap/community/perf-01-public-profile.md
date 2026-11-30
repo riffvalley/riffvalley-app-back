@@ -2,8 +2,8 @@
 
 - **Estado:** completada; decisiones funcionales aceptadas.
 - **Alcance:** auditoría y planificación. No implementa endpoints ni modifica permisos, guards, migraciones o frontend.
-- **Estado de PERF-02a:** implementación terminada y en revisión; detalle en [su informe](perf-02a-public-profile-implementation.md).
-- **Siguiente paso:** no iniciar PERF-02b, reservado para el ranking anual, hasta aceptar PERF-02a.
+- **Estado backend PERF-02:** PERF-02a y PERF-02b completadas y aceptadas; ver [informe PERF-02a](perf-02a-public-profile-implementation.md) e [informe PERF-02b](perf-02b-public-album-ranking.md).
+- **Estado global PERF:** abierto; la integración de frontend sigue pendiente. La referencia de contrato para `riffvalley-app-front` es [Contrato API de perfil público](perf-public-profile-api.md).
 
 ## Objetivo
 
@@ -114,7 +114,9 @@ Los dos rankings alimentan mosaicos asimétricos de cinco discos: un protagonist
 
 Los dos bloques de álbumes se configuran de forma independiente. Cada límite se valida en el servidor; las valoraciones recientes siempre están limitadas a cinco.
 
-## Contrato API propuesto
+## Contrato API definido
+
+La referencia final de respuesta, parámetros y errores está en [Contrato API de perfil público](perf-public-profile-api.md).
 
 Ambas rutas requieren usuario autenticado (@Auth() sin rol mínimo) y no modifican las rutas administrativas existentes.
 
@@ -146,13 +148,12 @@ allTimeFavoriteAlbums y los elementos del ranking anual usan la forma { discId, 
 
 ### GET /api/users/:userId/public-profile/album-ranking
 
-Query: year opcional (año actual por defecto), limit opcional (por defecto 5, máximo 12) y timeZone opcional (UTC por defecto, siguiendo el contrato anual existente).
+Query: `year` opcional (año actual UTC por defecto) y `limit` opcional (por defecto 5, máximo 12). No acepta `timeZone`.
 
 Respuesta conceptual:
 
     {
       "year": 2026,
-      "timeZone": "UTC",
       "items": []
     }
 
@@ -211,14 +212,14 @@ Estimación inicial, sin mediciones de producción:
 - Crear GET /api/users/:userId/public-profile, DTOs de allowlist y consulta pública de usuario activo.
 - Implementar resumen, ranking histórico, géneros y recencia sobre votos vigentes deduplicados.
 - Mantener las rutas y permisos administrativos sin cambios.
-- **Estado:** implementación terminada y en revisión; PERF-02b no iniciado.
+- **Estado:** completada y aceptada tras validación unitaria, PostgreSQL y controles generales.
 
 ### PERF-02b — Backend: ranking anual
 
 - **Repositorio:** riffvalley-app-back.
 - Añadir el endpoint anual independiente y adaptar la cohorte existente sin cambiar el bloque de disco destacado.
 - Conservar la semántica y orden aprobados, con cinco resultados por defecto y máximo doce.
-- **Estado:** reservado; no iniciado.
+- **Estado:** completada y aceptada tras auditoría final y verificaciones.
 
 ### PERF-03 — Interfaz del perfil
 
