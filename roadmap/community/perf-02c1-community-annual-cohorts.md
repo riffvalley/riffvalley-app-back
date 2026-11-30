@@ -47,6 +47,6 @@ Esta población global queda disponible para PERF-02c.2, que podrá combinar coh
 
 La deduplicación, filtros de cohorte, conteos, agrupaciones, orden y `LIMIT 20` permanecen en PostgreSQL. La clasificación ya no necesita cargar usuarios ni votos en memoria y el número de lecturas sigue siendo constante: dos consultas para rankings; cuatro consultas paralelas en estadísticas (resumen, distribución, géneros y rachas). No se introducen consultas por usuario ni cargas de relaciones.
 
-La integración confirma la ejecución de las consultas con un fixture pequeño. La medición con `EXPLAIN ANALYZE` y volumen sintético representativo se traslada explícitamente a PERF-02c.2; no se cambian índices ni esquema en este cierre.
+La integración confirma la ejecución de las consultas con un fixture pequeño. La medición con `EXPLAIN ANALYZE` y volumen sintético representativo se completó en [PERF-02c.2](perf-02c2-public-profile-period-ranking.md); no se cambiaron índices ni esquema.
 
 La inspección estática encuentra los índices `IDX_rate_disc_id_d46` y `IDX_rate_user_disc_d46` (migración `1791127430930-AddDiscQueryIndexes`) y los índices de eventos por usuario/fecha y fecha global (`1792000000000-CreateRateVoteEvents`). La consulta incluye además un filtro anual por fecha de publicación del disco; su plan real y la selectividad de esos filtros requieren `EXPLAIN ANALYZE` local representativo.

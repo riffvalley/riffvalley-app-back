@@ -86,7 +86,9 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
         distinctArtistCount: 0,
         distinctGenreCount: 0,
       },
-      allTimeFavoriteAlbums: [],
+      period: getPublicProfileCurrentYear(),
+      communityRanking: { position: null, eligibleUsers: 0 },
+      favoriteAlbums: [],
       favoriteGenres: [],
       recentRatings: [],
     });
@@ -145,12 +147,16 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
       expect(usersService.findById).toHaveBeenCalledWith(sessionUserId);
       expect(publicProfileService.getPublicProfile).toHaveBeenCalledWith(
         targetId,
-        expect.objectContaining({ allTimeLimit: 5, genreLimit: 6 }),
+        expect.objectContaining({
+          albumLimit: 5,
+          genreLimit: 6,
+          period: getPublicProfileCurrentYear(),
+        }),
       );
     },
   );
 
-  it('validates UUIDs and bounded block limits before calling the service', async () => {
+  it('validates UUIDs, periods, and bounded block limits before calling the service', async () => {
     const profileId = '123e4567-e89b-42d3-a456-426614174111';
     const token = jwtService.sign({
       id: profileId,
@@ -166,14 +172,18 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
       '123e4567-e89b-42d3-a456-426614174111',
       '123e4567-e89b-42d3-a456-426614174111',
     )
-      .query({ allTimeLimit: 13 })
+      .query({ albumLimit: 13 })
       .expect(400);
     await getWithUserToken(profileId, profileId)
-      .query({ allTimeLimit: 12, genreLimit: 12 })
+      .query({ period: 'all', albumLimit: 12, genreLimit: 12 })
       .expect(200);
     expect(publicProfileService.getPublicProfile).toHaveBeenCalledWith(
       profileId,
-      expect.objectContaining({ allTimeLimit: 12, genreLimit: 12 }),
+      expect.objectContaining({
+        period: 'all',
+        albumLimit: 12,
+        genreLimit: 12,
+      }),
     );
     publicProfileService.getPublicProfile.mockRejectedValueOnce(
       new NotFoundException(),
@@ -181,6 +191,15 @@ describe('GET /api/users/:userId/public-profile authorization', () => {
     await getWithUserToken(profileId, profileId).expect(404);
     await getWithUserToken(profileId, profileId)
       .query({ genreLimit: 13 })
+      .expect(400);
+    await getWithUserToken(profileId, profileId)
+      .query({ period: '2024' })
+      .expect(400);
+    await getWithUserToken(profileId, profileId)
+      .query({ period: String(getPublicProfileCurrentYear() + 1) })
+      .expect(400);
+    await getWithUserToken(profileId, profileId)
+      .query({ period: 'not-a-period' })
       .expect(400);
   });
 

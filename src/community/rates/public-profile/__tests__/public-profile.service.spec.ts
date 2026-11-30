@@ -67,7 +67,8 @@ describe('PublicProfileService', () => {
           rating: '0.00',
           lastActivityAt: '2026-11-01T12:00:00.000Z',
         },
-      ]);
+      ])
+      .mockResolvedValueOnce([{ position: 12, eligibleUsers: 42 }]);
 
     const result = await service.getPublicProfile(
       userId,
@@ -81,13 +82,15 @@ describe('PublicProfileService', () => {
         avatarUrl: null,
         joinedAt: '2024-06-01T00:00:00.000Z',
       },
+      period: 2026,
       summary: {
         ratedDiscCount: 2,
         averageRating: 4.25,
         distinctArtistCount: 2,
         distinctGenreCount: 1,
       },
-      allTimeFavoriteAlbums: [
+      communityRanking: { position: 12, eligibleUsers: 42 },
+      favoriteAlbums: [
         {
           discId: 'disc-1',
           title: 'A title',
@@ -125,7 +128,8 @@ describe('PublicProfileService', () => {
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ position: null, eligibleUsers: 3 }]);
 
     const result = await service.getPublicProfile(
       userId,
@@ -138,7 +142,11 @@ describe('PublicProfileService', () => {
       distinctArtistCount: 0,
       distinctGenreCount: 0,
     });
-    expect(result.allTimeFavoriteAlbums).toEqual([]);
+    expect(result.communityRanking).toEqual({
+      position: null,
+      eligibleUsers: 3,
+    });
+    expect(result.favoriteAlbums).toEqual([]);
     expect(result.favoriteGenres).toEqual([]);
     expect(result.recentRatings).toEqual([]);
   });
@@ -191,7 +199,7 @@ describe('PublicProfileService', () => {
     expect(galaxyDiscs.selectForPublicProfile).not.toHaveBeenCalled();
   });
 
-  it('deduplicates each result from a shared current-score CTE and binds independent limits', async () => {
+  it('uses the shared annual population for profile blocks and binds their limits', async () => {
     query
       .mockResolvedValueOnce([
         {
@@ -203,39 +211,37 @@ describe('PublicProfileService', () => {
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ position: null, eligibleUsers: 0 }]);
     const limits = Object.assign(new PublicProfileQueryDto(), {
-      allTimeLimit: 12,
+      albumLimit: 12,
       genreLimit: 9,
     });
 
     await service.getPublicProfile(userId, limits);
 
-    expect(query).toHaveBeenCalledTimes(4);
+    expect(query).toHaveBeenCalledTimes(5);
     const allQueries = query.mock.calls.map((call: unknown[]) => call[0]);
     for (const sql of allQueries) {
       expect(sql).toContain('ROW_NUMBER() OVER');
-      expect(sql).toContain('rate.rate IS NOT NULL');
-      expect(sql).toContain('rate.id DESC');
-      expect(sql).toContain('PARTITION BY rate."discId"');
     }
-    expect(query.mock.calls[1]).toEqual([
-      expect.stringContaining('ORDER BY'),
-      [userId, 12],
-    ]);
-    expect(query.mock.calls[2]).toEqual([
-      expect.stringContaining('ORDER BY'),
-      [userId, 9],
-    ]);
+    expect(query.mock.calls[1][1][0]).toBe(userId);
+    expect(query.mock.calls[1][1].at(-1)).toBe(12);
+    expect(query.mock.calls[2][1][0]).toBe(userId);
+    expect(query.mock.calls[2][1].at(-1)).toBe(9);
     expect(query.mock.calls[1][0]).toMatch(
-      /current_user_ratings\.rating DESC,\s+disc\.name ASC,\s+disc\.id ASC/u,
+      /current_scores\."currentRate" DESC, disc\.name ASC, disc\.id ASC/u,
     );
     expect(query.mock.calls[2][0]).toMatch(
-      /"ratedDiscCount" DESC,\s+genre\.name ASC,\s+genre\.id ASC/u,
+      /"ratedDiscCount" DESC, genre\.name ASC, genre\.id ASC/u,
     );
     expect(query.mock.calls[3][0]).toContain(
-      'ORDER BY current_user_ratings.last_activity DESC, disc.id ASC',
+      'ORDER BY last_activity.last_activity_at DESC, disc.id ASC',
     );
     expect(query.mock.calls[3][0]).toContain('LIMIT 5');
+    expect(query.mock.calls[4][0]).toContain(
+      'ORDER BY count DESC, username ASC, "userId" ASC',
+    );
+    expect(query.mock.calls[4][0]).toContain('ROW_NUMBER() OVER');
   });
 });

@@ -2,8 +2,10 @@
 
 - **Estado:** completada; decisiones funcionales aceptadas.
 - **Alcance:** auditoría y planificación. No implementa endpoints ni modifica permisos, guards, migraciones o frontend.
-- **Estado backend PERF-02:** PERF-02a y PERF-02b completadas y aceptadas; ver [informe PERF-02a](perf-02a-public-profile-implementation.md) e [informe PERF-02b](perf-02b-public-album-ranking.md).
+- **Estado backend PERF-02:** PERF-02a, PERF-02b, PERF-02c.1 y PERF-02c.2 completadas y aceptadas; consultar sus informes en el [índice de Community](README.md).
 - **Estado global PERF:** abierto; la integración de frontend sigue pendiente. La referencia de contrato para `riffvalley-app-front` es [Contrato API de perfil público](perf-public-profile-api.md).
+
+> Las definiciones históricas de periodos, estadísticas y contrato del PERF-01 fueron sustituidas por las decisiones aceptadas de PERF-02c.1 y PERF-02c.2. El [contrato API vigente](perf-public-profile-api.md) documenta el selector global, la acumulación `all`, la posición de Comunidad y la transición del endpoint.
 
 ## Objetivo
 

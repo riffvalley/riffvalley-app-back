@@ -1,27 +1,27 @@
 # Contrato API — perfil público musical
 
-Referencia backend para la futura integración de `riffvalley-app-front`. Ambos endpoints están implementados en `riffvalley-app-back`; el trabajo frontend sigue pendiente.
+Referencia API definitiva del backend para la futura integración de `riffvalley-app-front`. La adaptación frontend sigue pendiente y queda fuera de PERF-02c.2.
 
 ## Autenticación y acceso
 
-- Ambas rutas requieren una sesión/token válido (`@Auth()`).
-- Cualquier usuario autenticado puede consultar perfiles propios y ajenos; no se exige rol mínimo adicional.
-- El ID del perfil debe ser UUID.
-- Un usuario inexistente o desactivado responde `404`.
-- Las respuestas incluyen únicamente campos públicos. No incluyen email, roles, permisos internos, tokens, notas administrativas ni configuración privada.
+- Ambas rutas requieren sesión/token válido mediante `@Auth()`.
+- Cualquier usuario autenticado puede consultar perfiles propios y ajenos, sin rol mínimo adicional.
+- `userId` debe ser UUID. Un usuario inexistente o desactivado responde `404`.
+- La respuesta proyecta campos públicos explícitos: no expone email, roles, permisos internos, tokens, notas administrativas ni configuración privada.
 
 ## GET `/api/users/:userId/public-profile`
 
 ### Parámetros
 
-| Parámetro      | Tipo   | Por defecto | Restricción |
-| -------------- | ------ | ----------: | ----------- |
-| `allTimeLimit` | entero |           5 | 1–12        |
-| `genreLimit`   | entero |           6 | 1–12        |
+| Parámetro    | Tipo        |    Por defecto | Restricción                        |
+| ------------ | ----------- | -------------: | ---------------------------------- |
+| `period`     | año o `all` | año actual UTC | 2025 hasta año actual UTC, o `all` |
+| `albumLimit` | entero      |              5 | 1–12                               |
+| `genreLimit` | entero      |              6 | 1–12                               |
 
-`recentRatings` siempre devuelve como máximo cinco elementos; no tiene parámetro de límite.
+`recentRatings` devuelve como máximo cinco discos y no tiene parámetro de límite. El nombre/avatar/fecha de registro no depende de `period`.
 
-### Respuesta completa de ejemplo
+### Respuesta para `period=2026`
 
 ```json
 {
@@ -31,13 +31,18 @@ Referencia backend para la futura integración de `riffvalley-app-front`. Ambos 
     "avatarUrl": null,
     "joinedAt": "2024-06-01T00:00:00.000Z"
   },
+  "period": 2026,
   "summary": {
     "ratedDiscCount": 42,
     "averageRating": 7.25,
     "distinctArtistCount": 31,
     "distinctGenreCount": 9
   },
-  "allTimeFavoriteAlbums": [
+  "communityRanking": {
+    "position": 18,
+    "eligibleUsers": 416
+  },
+  "favoriteAlbums": [
     {
       "discId": "10000000-0000-4000-8000-000000000001",
       "title": "The Great Record",
@@ -47,13 +52,6 @@ Referencia backend para la futura integración de `riffvalley-app-front`. Ambos 
         "name": "Example Artist"
       },
       "rating": 10
-    },
-    {
-      "discId": "10000000-0000-4000-8000-000000000002",
-      "title": "Another Record",
-      "coverUrl": null,
-      "artist": null,
-      "rating": 0
     }
   ],
   "favoriteGenres": [
@@ -61,89 +59,141 @@ Referencia backend para la futura integración de `riffvalley-app-front`. Ambos 
       "id": "30000000-0000-4000-8000-000000000001",
       "name": "Rock",
       "ratedDiscCount": 14
-    },
-    {
-      "id": "30000000-0000-4000-8000-000000000002",
-      "name": "Jazz",
-      "ratedDiscCount": 8
     }
   ],
   "recentRatings": [
     {
       "discId": "10000000-0000-4000-8000-000000000010",
       "title": "Latest Record",
-      "coverUrl": "https://cdn.example.test/latest.jpg",
-      "artist": {
-        "id": "20000000-0000-4000-8000-000000000010",
-        "name": "Recent Artist"
-      },
+      "coverUrl": null,
+      "artist": null,
       "rating": 8.5,
       "lastActivityAt": "2026-11-20T18:42:10.000Z"
-    },
-    {
-      "discId": "10000000-0000-4000-8000-000000000011",
-      "title": "Recent Record Two",
-      "coverUrl": null,
-      "artist": null,
-      "rating": 7,
-      "lastActivityAt": "2026-11-18T10:15:00.000Z"
-    },
-    {
-      "discId": "10000000-0000-4000-8000-000000000012",
-      "title": "Recent Record Three",
-      "coverUrl": "https://cdn.example.test/three.jpg",
-      "artist": {
-        "id": "20000000-0000-4000-8000-000000000012",
-        "name": "Third Artist"
-      },
-      "rating": 6,
-      "lastActivityAt": "2026-11-15T08:00:00.000Z"
-    },
-    {
-      "discId": "10000000-0000-4000-8000-000000000013",
-      "title": "Recent Record Four",
-      "coverUrl": null,
-      "artist": {
-        "id": "20000000-0000-4000-8000-000000000013",
-        "name": "Fourth Artist"
-      },
-      "rating": 9,
-      "lastActivityAt": "2026-11-10T09:30:00.000Z"
-    },
-    {
-      "discId": "10000000-0000-4000-8000-000000000014",
-      "title": "Recent Record Five",
-      "coverUrl": "https://cdn.example.test/five.jpg",
-      "artist": null,
-      "rating": 5.5,
-      "lastActivityAt": "2026-11-01T12:00:00.000Z"
     }
   ]
 }
 ```
 
-Albums in `allTimeFavoriteAlbums` and `recentRatings` have the same fields: `discId`, `title`, `coverUrl`, `artist`, and `rating`; recent ratings also include `lastActivityAt`. `coverUrl` and `artist` are nullable. A musical score of zero is valid.
+### Respuesta para `period=all`
 
-### Cálculos y orden
+```json
+{
+  "user": {
+    "id": "6f8b6d5a-59a4-4e0e-8876-0ea3c5a53321",
+    "displayName": "listener",
+    "avatarUrl": null,
+    "joinedAt": "2024-06-01T00:00:00.000Z"
+  },
+  "period": "all",
+  "summary": {
+    "ratedDiscCount": 126,
+    "averageRating": 7.13,
+    "distinctArtistCount": 88,
+    "distinctGenreCount": 17
+  },
+  "communityRanking": { "position": 4, "eligibleUsers": 982 },
+  "favoriteAlbums": [
+    {
+      "discId": "10000000-0000-4000-8000-000000000001",
+      "title": "The Great Record",
+      "coverUrl": "https://cdn.example.test/cover.jpg",
+      "artist": {
+        "id": "20000000-0000-4000-8000-000000000001",
+        "name": "Example Artist"
+      },
+      "rating": 10
+    }
+  ],
+  "favoriteGenres": [
+    {
+      "id": "30000000-0000-4000-8000-000000000001",
+      "name": "Rock",
+      "ratedDiscCount": 37
+    }
+  ],
+  "recentRatings": [
+    {
+      "discId": "10000000-0000-4000-8000-000000000010",
+      "title": "Latest Record",
+      "coverUrl": null,
+      "artist": null,
+      "rating": 8.5,
+      "lastActivityAt": "2026-11-20T18:42:10.000Z"
+    }
+  ]
+}
+```
 
-- Historical aggregates use the currently selected non-null musical score for each user/disc pair. Duplicate rows collapse to the row with the latest rating activity, then rate ID descending.
-- The summary counts distinct rated discs, artists, and genres; `averageRating` averages the deduplicated current scores.
-- `allTimeFavoriteAlbums` uses the full available history, independent of release year and vote date. It sorts rating descending, title ascending, disc ID ascending.
-- `favoriteGenres` counts distinct rated discs per genre and sorts count descending, genre name ascending, genre ID ascending.
-- `recentRatings` is independent of the annual selector. It sorts the current score's latest activity (`createdAt` or `editedAt`) descending, disc ID ascending.
+### Usuario sin actividad en el periodo
+
+```json
+{
+  "user": {
+    "id": "6f8b6d5a-59a4-4e0e-8876-0ea3c5a53321",
+    "displayName": "listener",
+    "avatarUrl": null,
+    "joinedAt": "2024-06-01T00:00:00.000Z"
+  },
+  "period": 2026,
+  "summary": {
+    "ratedDiscCount": 0,
+    "averageRating": null,
+    "distinctArtistCount": 0,
+    "distinctGenreCount": 0
+  },
+  "communityRanking": { "position": null, "eligibleUsers": 416 },
+  "favoriteAlbums": [],
+  "favoriteGenres": [],
+  "recentRatings": []
+}
+```
+
+### Campos y cálculo
+
+- Los elementos en `favoriteAlbums` y `recentRatings` comparten `discId`, `title`, `coverUrl`, `artist` y `rating`. `artist` y `coverUrl` pueden ser `null`; una puntuación cero es válida.
+- `communityRanking.position` es ordinal y puede ser `null`; `eligibleUsers` cuenta la clasificación completa, sin el límite Top 20. Para un año coincide con `GET /api/community/dashboard/rankings?year=YYYY`.
+- Resumen, favoritos y géneros usan la población individual del periodo, que puede diferir de la población anual del ranking de Comunidad.
+- Las estadísticas usan una valoración vigente deduplicada por usuario/disco, excluyen puntuaciones nulas o fuera de 0–10 y agregan en PostgreSQL. El promedio de `all` se calcula sobre todas las puntuaciones elegibles acumuladas, no promediando medias anuales.
+- `favoriteAlbums`: puntuación descendente, título ascendente e ID ascendente; cinco por defecto, máximo doce.
+- `favoriteGenres`: discos elegibles distintos por género; cantidad descendente, nombre ascendente e ID ascendente; seis por defecto, máximo doce.
+
+### Cohortes y periodo `all`
+
+- 2025–2026: Rate, disco publicado y voto creado en el mismo año según los límites Europe/Madrid de la población histórica compartida.
+- Desde 2027: cohortes compartidas de `rate_vote_events`, disco publicado durante el año y evento inicial `set` con `previous_value IS NULL` y `new_value IS NOT NULL`, manteniendo sus límites temporales existentes.
+- `all` acumula estas cohortes anuales elegibles desde 2025 hasta el año actual UTC. No usa Rate sin filtros temporales ni reconstruye eventos anteriores. La consulta deduplica por usuario y disco después de unir cohortes.
+- El ranking anual reutiliza la población y clasificación de Comunidad. La clasificación `all` cuenta discos de la población acumulada, con cantidad descendente, username ascendente e ID ascendente. Se incluyen cuentas desactivadas si tienen actividad elegible; una consulta directa de su perfil continúa respondiendo `404`.
+
+### Actividad reciente
+
+Son cinco discos distintos como máximo, ordenados por última actividad dentro del periodo descendente e ID ascendente. Se muestra la puntuación musical vigente válida. Una edición puede aparecer aunque el disco no pertenezca a la población estadística del periodo; esa actividad no suma un disco al resumen, favoritos, géneros ni ranking.
+
+- 2025–2026: se consideran `createdAt` y `editedAt` de Rate, normalizados con la zona Europe/Madrid y los límites de año de la cohorte histórica.
+- Desde 2027: se usan eventos `set` y `change` dentro de los límites UTC existentes. Los eventos no incorporan un filtro de año de publicación para recencia.
+- `all`: se usa la actividad disponible en Rate y en eventos. El histórico de eventos no se reconstruye y su cobertura anterior al inicio de captura es parcial; Rate conserva las fechas de creación/modificación disponibles. Las fechas se devuelven en UTC.
+
+### Compatibilidad del contrato principal
+
+Este endpoint sustituye el contrato histórico de PERF-02a. Cambios incompatibles coordinables con la futura adaptación frontend:
+
+- Se añade `period`, con año actual UTC por defecto y soporte `all`.
+- Se añade `communityRanking`.
+- `allTimeFavoriteAlbums` pasa a llamarse `favoriteAlbums` y ahora obedece al periodo.
+- El parámetro `allTimeLimit` pasa a llamarse `albumLimit`; `genreLimit` conserva su nombre. Ambos siguen aceptando 1–12 con los valores por defecto 5 y 6.
+- Se mantienen los nombres y forma de `user`, `summary`, `favoriteGenres` y `recentRatings`.
+
+La adaptación frontend deberá solicitar el endpoint consolidado con `period`, tratar `position: null`, conservar la cabecera al cambiar de periodo y actualizar nombres de campo/parámetro. No adaptar el frontend en PERF-02c.2.
 
 ## GET `/api/users/:userId/public-profile/album-ranking`
 
-### Parámetros
+Se mantiene temporalmente sin cambios por compatibilidad.
 
-| Parámetro | Tipo   |    Por defecto | Restricción                  |
-| --------- | ------ | -------------: | ---------------------------- |
-| `year`    | entero | año actual UTC | 2025 hasta el año actual UTC |
-| `limit`   | entero |              5 | 1–12                         |
+| Parámetro | Tipo   |    Por defecto | Restricción               |
+| --------- | ------ | -------------: | ------------------------- |
+| `year`    | entero | año actual UTC | 2025 hasta año actual UTC |
+| `limit`   | entero |              5 | 1–12                      |
 
-No hay parámetro `timeZone` en este endpoint.
-
-### Respuesta completa de ejemplo
+No admite `timeZone`.
 
 ```json
 {
@@ -158,35 +208,18 @@ No hay parámetro `timeZone` en este endpoint.
         "name": "Annual Artist"
       },
       "rating": 9.5
-    },
-    {
-      "discId": "40000000-0000-4000-8000-000000000002",
-      "title": "Second Annual Favorite",
-      "coverUrl": null,
-      "artist": null,
-      "rating": 0
     }
   ]
 }
 ```
 
-`items` contains up to `limit` eligible albums. Each uses the same album shape as `allTimeFavoriteAlbums`; `coverUrl` and `artist` may be `null`.
-
-### Elegibilidad y orden
-
-- 2025–2026 use the existing Rate cohort: release year and vote creation year must qualify under the existing Europe/Madrid bounds. The current score is selected using the existing deterministic `editedAt`, `createdAt`, and Rate ID order.
-- From 2027 onward, eligible annual activity comes from qualifying `set` events in UTC. The displayed score remains the current Rate score, not the event payload; event coverage retains the existing partial-coverage caveat.
-- Both cohorts return at most one current score per disc. Null and out-of-range scores are excluded; zero is preserved.
-- Results sort by score descending, title ascending, disc ID ascending. PostgreSQL applies `LIMIT`.
-- The yearly request does not fetch or recalculate the historical profile blocks.
-
-PERF-02c.1 aligns Community's annual eligibility filters with these shared cohort populations. The existing profile endpoints and their response contracts remain unchanged by that correction. Community aggregate metrics may retain metric-specific score semantics while sharing the same annual eligibility.
+`items` devuelve hasta `limit` álbumes elegibles con el mismo DTO de álbum. Su cohorte anual y orden permanecen intactos.
 
 ## Vacíos y errores
 
-- A valid profile with no rated discs returns `200`, zero summary counts, `averageRating: null`, and empty `allTimeFavoriteAlbums`, `favoriteGenres`, and `recentRatings` arrays.
-- A valid annual year with no eligible discs returns `200` with the requested `year` and `items: []`.
-- Missing avatar/cover/artist data is represented as `null`.
-- Missing or invalid authentication: `401`.
-- Invalid user UUID, unsupported/future year, or out-of-range/non-integer limits: `400`.
-- User not found or deactivated: `404`.
+- Perfil existente sin actividad estadística: `200`, contadores cero, nota media `null`, colecciones vacías y posición `null`; `eligibleUsers` sigue informando el total del ranking.
+- Usuario sin posición por no tener puntuaciones elegibles: `position: null`; no se infiere a partir del resumen individual, porque las poblaciones pueden diferir.
+- UUID inválido, periodo anterior a 2025, futuro o mal formado, y límites no enteros/fuera de rango: `400`.
+- Usuario inexistente o desactivado: `404`.
+- Falta de autenticación: `401`.
+- Avatar, portada o artista ausentes: `null`.

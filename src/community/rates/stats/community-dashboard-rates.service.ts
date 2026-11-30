@@ -4,6 +4,10 @@ import { Repository } from 'typeorm';
 import { Rate } from '../entities/rate.entity';
 import { RateVoteEvent } from '../entities/rate-vote-event.entity';
 import { getCurrentScorePopulationQueryForAllUsers } from './helpers/current-score-population-query';
+import {
+  buildCommunityRateRankingCtes,
+  COMMUNITY_RATE_RANKING_ORDER,
+} from './helpers/community-rate-ranking-query';
 import { getEventSetCohortQueryForAllUsers } from './helpers/event-set-cohort-query';
 import {
   CommunityDashboardRankingsResponse,
@@ -27,12 +31,6 @@ type GenreRow = { id: string; name: string; ratedDiscs: number | string };
 type StreakRow = { userId: string; username: string; days: number | string };
 
 interface CommunityVotesPopulation {
-  repository: 'rate' | 'event';
-  ctes: string;
-  parameters: unknown[];
-}
-
-interface CommunityRankingPopulation {
   repository: 'rate' | 'event';
   ctes: string;
   parameters: unknown[];
@@ -85,25 +83,16 @@ export class CommunityDashboardRatesService {
   }
 
   private async getAnnualRatesRanking(year: number): Promise<UserCountRow[]> {
-    const population = getCommunityRankingPopulation(year);
+    const population = getCurrentScorePopulationQueryForAllUsers(year);
     const repository =
       population.repository === 'rate'
         ? this.rateRepository
         : this.eventRepository;
     return repository.query(
-      `${population.ctes}, ranked_users AS (
-        SELECT users.id AS "userId", users.username,
-          COUNT(DISTINCT current_scores."discId")::int AS count
-        FROM current_scores
-        INNER JOIN "users" users ON users.id = current_scores."userId"
-        WHERE current_scores."currentRate" IS NOT NULL
-          AND current_scores."currentRate" >= 0
-          AND current_scores."currentRate" <= 10
-        GROUP BY users.id, users.username
-      )
+      `${buildCommunityRateRankingCtes(population)}
       SELECT "userId", username, count
       FROM ranked_users
-      ORDER BY count DESC, username ASC, "userId" ASC LIMIT 20`,
+      ORDER BY ${COMMUNITY_RATE_RANKING_ORDER} LIMIT 20`,
       population.parameters,
     ) as Promise<UserCountRow[]>;
   }
@@ -291,17 +280,6 @@ export class CommunityDashboardRatesService {
       days: Number(row.days),
     }));
   }
-}
-
-function getCommunityRankingPopulation(
-  year: number,
-): CommunityRankingPopulation {
-  const population = getCurrentScorePopulationQueryForAllUsers(year);
-  return {
-    repository: population.repository,
-    ctes: `WITH ${population.ctes}`,
-    parameters: population.parameters,
-  };
 }
 
 function getCommunityVotesPopulation(year: number): CommunityVotesPopulation {

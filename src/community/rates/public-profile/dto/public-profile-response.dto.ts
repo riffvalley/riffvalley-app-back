@@ -30,7 +30,12 @@ export interface PublicProfileResponseDto {
     distinctArtistCount: number;
     distinctGenreCount: number;
   };
-  allTimeFavoriteAlbums: PublicProfileAlbumDto[];
+  period: number | 'all';
+  communityRanking: {
+    position: number | null;
+    eligibleUsers: number;
+  };
+  favoriteAlbums: PublicProfileAlbumDto[];
   favoriteGenres: PublicProfileGenreDto[];
   recentRatings: Array<PublicProfileAlbumDto & { lastActivityAt: string }>;
 }
