@@ -183,4 +183,91 @@ describe('RatesGalaxyDiscsService', () => {
       'user-id',
     ]);
   });
+
+  it.each([
+    { year: 2025, source: 'rate', limitParameter: 8 },
+    { year: 2026, source: 'rate', limitParameter: 8 },
+    { year: 2027, source: 'event', limitParameter: 7 },
+  ])(
+    'uses the existing $year cohort for the bounded public ranking',
+    async ({ year, source, limitParameter }) => {
+      const { service, rateQuery, eventQuery } = createService();
+      const row = {
+        ...galaxyRow,
+        discId: 'disc-id',
+        title: 'Example record',
+        coverUrl: null,
+      };
+      rateQuery.mockResolvedValue([row]);
+      eventQuery.mockResolvedValue([row]);
+
+      await expect(
+        service.selectForPublicProfile('user-id', year, 5),
+      ).resolves.toEqual([
+        {
+          discId: 'disc-id',
+          title: 'Example record',
+          coverUrl: null,
+          artist: { id: artistId, name: 'Example artist' },
+          rating: 9.25,
+        },
+      ]);
+
+      const selectedQuery = source === 'rate' ? rateQuery : eventQuery;
+      expect(selectedQuery).toHaveBeenCalledTimes(1);
+      expect(source === 'rate' ? eventQuery : rateQuery).not.toHaveBeenCalled();
+      const [sql, parameters] = selectedQuery.mock.calls[0];
+      expect(sql).toContain('disc.image AS "coverUrl"');
+      expect(sql).toContain('current_scores."currentRate" IS NOT NULL');
+      expect(sql).toContain('current_scores."currentRate" >= 0');
+      expect(sql).toContain('ORDER BY current_scores."currentRate" DESC');
+      expect(sql).toContain('disc.name ASC, disc.id ASC');
+      expect(sql).toContain(`LIMIT $${limitParameter}`);
+      expect(parameters.at(-1)).toBe(5);
+    },
+  );
+
+  it('keeps zero ratings and null image/artist data in the public projection', async () => {
+    const { service, rateQuery } = createService();
+    const row: GalaxyRow & {
+      discId: string;
+      title: string;
+      coverUrl: string | null;
+    } = {
+      ...galaxyRow,
+      discId: 'zero-disc',
+      title: 'Zero score',
+      coverUrl: null,
+      artistId: null,
+      artistName: null,
+      rate: '0.00',
+    };
+    rateQuery.mockResolvedValue([row]);
+
+    await expect(
+      service.selectForPublicProfile('user-id', 2026, 12),
+    ).resolves.toEqual([
+      {
+        discId: 'zero-disc',
+        title: 'Zero score',
+        coverUrl: null,
+        artist: null,
+        rating: 0,
+      },
+    ]);
+    expect(rateQuery.mock.calls[0][1]?.at(-1)).toBe(12);
+  });
+
+  it('rejects invalid limits before issuing annual queries', async () => {
+    const { service, rateQuery, eventQuery } = createService();
+
+    await expect(
+      service.selectForPublicProfile('user-id', 2026, 0),
+    ).rejects.toThrow('Public profile album limit must be 1–12.');
+    await expect(
+      service.selectForPublicProfile('user-id', 2026, 13),
+    ).rejects.toThrow('Public profile album limit must be 1–12.');
+    expect(rateQuery).not.toHaveBeenCalled();
+    expect(eventQuery).not.toHaveBeenCalled();
+  });
 });
