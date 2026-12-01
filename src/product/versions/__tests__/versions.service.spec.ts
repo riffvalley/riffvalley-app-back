@@ -85,6 +85,7 @@ describe('VersionsService', () => {
           priority: Priority.HIGH,
           branch: 'internal/release-branch',
           state: DevState.DONE,
+          audience: 'internal',
           backUser: { id: 'internal-user' },
         }),
       ],
@@ -118,6 +119,7 @@ describe('VersionsService', () => {
     expect(response[0]?.items[0]).not.toHaveProperty('state');
     expect(response[0]?.items[0]).not.toHaveProperty('priority');
     expect(response[0]?.items[0]).not.toHaveProperty('scope');
+    expect(response[0]?.items[0]).not.toHaveProperty('audience');
     expect(response[0]?.items[0]).not.toHaveProperty('backUser');
     expect(response[0]).not.toHaveProperty('status');
     expect(response[0]).not.toHaveProperty('isActive');
