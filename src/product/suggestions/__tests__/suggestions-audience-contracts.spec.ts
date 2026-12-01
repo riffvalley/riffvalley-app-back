@@ -1,6 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateInternalSuggestionDto } from '../dto/create-internal-suggestion.dto';
+import { InternalSuggestionQueryDto } from '../dto/internal-suggestion-query.dto';
 import { CreateSuggestionDto } from '../dto/create-suggestion.dto';
 import { UpdateSuggestionDto } from '../dto/update-suggestion.dto';
 import { CreateVersionItemDto } from '../../versions/dto/create-version-item.dto';
@@ -59,6 +60,24 @@ describe('Suggestion and VersionItem audience contracts', () => {
       'internalArea',
     );
     expect(publicErrors.map((error) => error.property)).toContain('category');
+  });
+
+  it('accepts internal filters and rejects client-selected identity or audience', async () => {
+    const validErrors = await validatePayload(InternalSuggestionQueryDto, {
+      type: 'bug',
+      status: 'done',
+      internalArea: 'wiki',
+    });
+    const forbiddenErrors = await validatePayload(InternalSuggestionQueryDto, {
+      userId: 'another-editor',
+      audience: 'public',
+      category: 'events',
+    });
+
+    expect(validErrors).toHaveLength(0);
+    expect(forbiddenErrors.map((error) => error.property)).toEqual(
+      expect.arrayContaining(['userId', 'audience', 'category']),
+    );
   });
 
   it('rejects audience and internal area in generic VersionItem contracts', async () => {

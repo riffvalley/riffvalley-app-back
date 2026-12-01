@@ -20,6 +20,7 @@ const secondPublicReportId = '00000000-0000-4000-8000-000000000006';
 const crossAudienceReportId = '00000000-0000-4000-8000-000000000007';
 const internalReportId = '00000000-0000-4000-8000-000000000008';
 const otherUserReportId = '00000000-0000-4000-8000-000000000009';
+const otherUserInternalReportId = '00000000-0000-4000-8000-000000000010';
 
 const userSchema = new EntitySchema<User>({
   name: 'User',
@@ -110,7 +111,7 @@ function createDataSource(): DataSource {
   });
 }
 
-describePostgres('public Suggestions audience PostgreSQL integration', () => {
+describePostgres('Suggestions audience PostgreSQL integration', () => {
   let dataSource: DataSource;
   let queryRunner: QueryRunner;
 
@@ -178,7 +179,8 @@ describePostgres('public Suggestions audience PostgreSQL integration', () => {
         ($2, 'Second public report', 'Second public content', 'public', NULL, 'suggestion', NULL, 'in_progress', 'low', FALSE, NULL, $5, $6, NOW() - INTERVAL '3 minutes', NOW()),
         ($3, 'Cross audience relation fixture', 'Public report with invalid internal link', 'public', NULL, 'suggestion', 'other', 'done', 'medium', FALSE, NULL, $5, $7, NOW() - INTERVAL '2 minutes', NOW()),
         ($4, 'Private internal report', 'Confidential report payload', 'internal', 'wiki', 'bug', NULL, 'rejected', 'high', FALSE, 'Confidential rejection', $5, $7, NOW() - INTERVAL '1 minute', NOW()),
-        ($8, 'Other user report', 'Other user content', 'public', NULL, 'bug', 'home', 'in_progress', 'medium', FALSE, NULL, $9, $6, NOW(), NOW())`,
+        ($8, 'Other user report', 'Other user content', 'public', NULL, 'bug', 'home', 'in_progress', 'medium', FALSE, NULL, $9, $6, NOW(), NOW()),
+        ($10, 'Other user private report', 'Other user private content', 'internal', 'wiki', 'bug', NULL, 'in_progress', 'high', FALSE, NULL, $9, $7, NOW(), NOW())`,
       [
         publicReportId,
         secondPublicReportId,
@@ -189,6 +191,7 @@ describePostgres('public Suggestions audience PostgreSQL integration', () => {
         internalItemId,
         otherUserReportId,
         otherUserId,
+        otherUserInternalReportId,
       ],
     );
   });
@@ -247,6 +250,47 @@ describePostgres('public Suggestions audience PostgreSQL integration', () => {
     ).toBe(true);
     expect(payload).not.toContain('Other user report');
     expect(payload).not.toContain('other-user');
+  });
+
+  it('isolates internal own and global queries, filters, counts, and runtime projections', async () => {
+    const service = new SuggestionsService(
+      queryRunner.manager.getRepository(Suggestion),
+      queryRunner.manager.getRepository(VersionItem),
+    );
+    const owner = Object.assign(new User(), { id: ownerId });
+
+    const ownResult = await service.findInternalByUser(owner, {
+      internalArea: InternalArea.WIKI,
+    });
+    expect(ownResult.data.map((suggestion) => suggestion.id)).toEqual([
+      internalReportId,
+    ]);
+    expect(ownResult.counts).toEqual({ in_progress: 0, done: 0, rejected: 1 });
+    expect(JSON.stringify(ownResult)).not.toContain(
+      'Other user private report',
+    );
+    expect(JSON.stringify(ownResult)).not.toContain('Confidential rejection');
+    expect(JSON.stringify(ownResult)).not.toContain(
+      'Private internal item content',
+    );
+    expect(ownResult.data[0]).not.toHaveProperty('versionItem');
+    expect(ownResult.data[0]).not.toHaveProperty('user');
+    expect(ownResult.data[0]).not.toHaveProperty('rejectionReason');
+
+    const globalResult = await service.findAllInternal({
+      internalArea: InternalArea.WIKI,
+    });
+    expect(globalResult.data.map((suggestion) => suggestion.id)).toEqual([
+      otherUserInternalReportId,
+      internalReportId,
+    ]);
+    expect(globalResult.counts).toEqual({
+      in_progress: 1,
+      done: 0,
+      rejected: 1,
+    });
+    expect(JSON.stringify(globalResult)).not.toContain('Public report content');
+    expect(JSON.stringify(globalResult)).not.toContain('privateItemContent');
   });
 
   it('preserves multiple public reports linked to the same public item', async () => {

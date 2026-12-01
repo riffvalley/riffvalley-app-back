@@ -245,6 +245,90 @@ describe('SuggestionsService category behavior', () => {
     expect(JSON.stringify(response)).not.toContain('internalArea');
   });
 
+  it('isolates an editor internal query and counts to the session identity', async () => {
+    const { service, repository, countQuery } = createSuggestionsService();
+    const privateSuggestion = Object.assign(new Suggestion(), {
+      id: 'own-internal',
+      audience: Audience.INTERNAL,
+      userId: 'editor-1',
+      title: 'Private report',
+      versionItem: Object.assign(new VersionItem(), {
+        branch: 'private/branch',
+        responsibleId: 'private-responsible',
+      }),
+    });
+    jest.spyOn(repository, 'find').mockResolvedValue([privateSuggestion]);
+    countQuery.getRawMany.mockResolvedValue([
+      { status: SuggestionStatus.IN_PROGRESS, count: '2' },
+    ]);
+    const user = Object.assign(new User(), { id: 'editor-1' });
+
+    const result = await service.findInternalByUser(user, {
+      type: SuggestionType.BUG,
+      internalArea: InternalArea.WIKI,
+    });
+
+    expect(result.data).toEqual([
+      expect.objectContaining({ id: 'own-internal', userId: 'editor-1' }),
+    ]);
+    expect(JSON.stringify(result)).not.toContain('private/branch');
+    expect(JSON.stringify(result)).not.toContain('private-responsible');
+    expect(repository.find).toHaveBeenCalledWith({
+      where: {
+        userId: 'editor-1',
+        audience: Audience.INTERNAL,
+        type: SuggestionType.BUG,
+        internalArea: InternalArea.WIKI,
+      },
+      order: { createdAt: 'DESC' },
+      loadEagerRelations: false,
+    });
+    expect(countQuery.where).toHaveBeenCalledWith(
+      's.type = :type AND s.userId = :userId AND s.audience = :audience AND s.internalArea = :internalArea',
+      {
+        type: SuggestionType.BUG,
+        userId: 'editor-1',
+        audience: Audience.INTERNAL,
+        internalArea: InternalArea.WIKI,
+      },
+    );
+  });
+
+  it('keeps global internal rows and counts inside the internal audience', async () => {
+    const { service, repository, countQuery } = createSuggestionsService();
+    const privateSuggestion = Object.assign(new Suggestion(), {
+      id: 'internal-1',
+      audience: Audience.INTERNAL,
+      userId: 'editor-2',
+    });
+    jest.spyOn(repository, 'find').mockResolvedValue([privateSuggestion]);
+    countQuery.getRawMany.mockResolvedValue([
+      { status: SuggestionStatus.DONE, count: '1' },
+    ]);
+
+    const result = await service.findAllInternal({
+      status: SuggestionStatus.DONE,
+      internalArea: InternalArea.WIKI,
+    });
+
+    expect(result.data.map((suggestion) => suggestion.id)).toEqual([
+      'internal-1',
+    ]);
+    expect(repository.find).toHaveBeenCalledWith({
+      where: {
+        audience: Audience.INTERNAL,
+        status: SuggestionStatus.DONE,
+        internalArea: InternalArea.WIKI,
+      },
+      order: { createdAt: 'DESC' },
+      loadEagerRelations: false,
+    });
+    expect(countQuery.where).toHaveBeenCalledWith(
+      's.audience = :audience AND s.internalArea = :internalArea',
+      { audience: Audience.INTERNAL, internalArea: InternalArea.WIKI },
+    );
+  });
+
   it('persists an administrative category correction', async () => {
     const { service, repository } = createSuggestionsService();
     const suggestion = Object.assign(new Suggestion(), {

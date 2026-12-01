@@ -13,6 +13,7 @@ import { SuggestionsService } from './suggestions.service';
 import { CreateSuggestionDto } from './dto/create-suggestion.dto';
 import { CreateInternalSuggestionDto } from './dto/create-internal-suggestion.dto';
 import { SuggestionsQueryDto } from './dto/suggestions-query.dto';
+import { InternalSuggestionQueryDto } from './dto/internal-suggestion-query.dto';
 import {
   UpdateSuggestionDto,
   RejectSuggestionDto,
@@ -52,6 +53,21 @@ export class SuggestionsController {
   @Auth()
   findMine(@GetUser() user: User, @Query() filters: SuggestionsQueryDto) {
     return this.suggestionsService.findByUser(user, filters);
+  }
+
+  @Get('internal/my')
+  @Auth(ValidRoles.riffvalley)
+  findMineInternal(
+    @GetUser() user: User,
+    @Query() filters: InternalSuggestionQueryDto,
+  ) {
+    return this.suggestionsService.findInternalByUser(user, filters);
+  }
+
+  @Get('internal')
+  @Auth(ValidRoles.superadmin)
+  findAllInternal(@Query() filters: InternalSuggestionQueryDto) {
+    return this.suggestionsService.findAllInternal(filters);
   }
 
   @Get(':id')

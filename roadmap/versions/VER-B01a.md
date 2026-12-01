@@ -1,6 +1,6 @@
 # VER-B01a — Seguridad de endpoints existentes de Versions y Feedback
 
-**Estado:** COMPLETADA Y CERRADA el 2026-12-01, con aceptación explícita del usuario. VER-B01 permanece abierta hasta B01b.
+**Estado:** COMPLETADA Y CERRADA el 2026-12-01, con aceptación explícita del usuario. VER-B01 (B01a–B01b) queda COMPLETADA Y CERRADA por aceptación de B01b el 2026-12-01.
 **Base:** backend `origin/main` `cbe200a82c35`; rama `feat/ver-versions-management`.
 **Fuente canónica:** [`VER-00`](https://github.com/riffvalley/riffvalley-app-front/blob/beta/roadmap/versions/VER-00.md), cerrado documentalmente el 2026-12-01. Este registro documenta únicamente la implementación backend de B01a.
 **Commit de implementación:** `80449af13150ca3c853c9a9f71444c8b162aced7` — `fix(versions): secure existing endpoints` (commit local, sin push).

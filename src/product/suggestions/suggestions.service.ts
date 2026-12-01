@@ -13,6 +13,7 @@ import {
 } from './entities/suggestion.entity';
 import { CreateSuggestionDto } from './dto/create-suggestion.dto';
 import { SuggestionsQueryDto } from './dto/suggestions-query.dto';
+import { InternalSuggestionQueryDto } from './dto/internal-suggestion-query.dto';
 import {
   UpdateSuggestionDto,
   RejectSuggestionDto,
@@ -73,19 +74,7 @@ export class SuggestionsService {
       category: null,
       user,
     });
-    const saved = await this.repo.save(suggestion);
-    return {
-      id: saved.id,
-      title: saved.title,
-      description: saved.description,
-      type: saved.type,
-      internalArea: saved.internalArea,
-      status: saved.status,
-      priority: saved.priority,
-      userId: user.id,
-      createdAt: saved.createdAt,
-      updatedAt: saved.updatedAt,
-    };
+    return this.toInternalSuggestion(await this.repo.save(suggestion));
   }
 
   private async getCounts(filters: {
@@ -93,6 +82,7 @@ export class SuggestionsService {
     userId?: string;
     audience?: Audience;
     category?: SuggestionCategoryFilter;
+    internalArea?: InternalSuggestionQueryDto['internalArea'];
   }) {
     const qb = this.repo
       .createQueryBuilder('s')
@@ -111,6 +101,10 @@ export class SuggestionsService {
     if (filters.audience) {
       conditions.push('s.audience = :audience');
       parameters.audience = filters.audience;
+    }
+    if (filters.internalArea) {
+      conditions.push('s.internalArea = :internalArea');
+      parameters.internalArea = filters.internalArea;
     }
     if (filters.category === 'uncategorized') {
       conditions.push('s.category IS NULL');
@@ -169,6 +163,65 @@ export class SuggestionsService {
       data: data.map((suggestion) => this.toPublicSuggestion(suggestion)),
       counts,
     };
+  }
+
+  async findInternalByUser(user: User, filters: InternalSuggestionQueryDto) {
+    const where: FindOptionsWhere<Suggestion> = {
+      userId: user.id,
+      audience: Audience.INTERNAL,
+    };
+    this.applyInternalFilters(where, filters);
+    const [suggestions, counts] = await Promise.all([
+      this.repo.find({
+        where,
+        order: { createdAt: 'DESC' },
+        loadEagerRelations: false,
+      }),
+      this.getCounts({
+        userId: user.id,
+        audience: Audience.INTERNAL,
+        type: filters.type,
+        internalArea: filters.internalArea,
+      }),
+    ]);
+    return {
+      data: suggestions.map((suggestion) =>
+        this.toInternalSuggestion(suggestion),
+      ),
+      counts,
+    };
+  }
+
+  async findAllInternal(filters: InternalSuggestionQueryDto) {
+    const where: FindOptionsWhere<Suggestion> = { audience: Audience.INTERNAL };
+    this.applyInternalFilters(where, filters);
+    const [suggestions, counts] = await Promise.all([
+      this.repo.find({
+        where,
+        order: { createdAt: 'DESC' },
+        loadEagerRelations: false,
+      }),
+      this.getCounts({
+        audience: Audience.INTERNAL,
+        type: filters.type,
+        internalArea: filters.internalArea,
+      }),
+    ]);
+    return {
+      data: suggestions.map((suggestion) =>
+        this.toInternalSuggestion(suggestion),
+      ),
+      counts,
+    };
+  }
+
+  private applyInternalFilters(
+    where: FindOptionsWhere<Suggestion>,
+    filters: InternalSuggestionQueryDto,
+  ): void {
+    if (filters.type) where.type = filters.type;
+    if (filters.status) where.status = filters.status;
+    if (filters.internalArea) where.internalArea = filters.internalArea;
   }
 
   private applyCategoryFilter(
@@ -289,6 +342,21 @@ export class SuggestionsService {
   async remove(id: string): Promise<void> {
     const suggestion = await this.findOne(id);
     await this.repo.remove(suggestion);
+  }
+
+  private toInternalSuggestion(suggestion: Suggestion): InternalSuggestion {
+    return {
+      id: suggestion.id,
+      title: suggestion.title,
+      description: suggestion.description,
+      type: suggestion.type,
+      internalArea: suggestion.internalArea,
+      status: suggestion.status,
+      priority: suggestion.priority,
+      userId: suggestion.userId,
+      createdAt: suggestion.createdAt,
+      updatedAt: suggestion.updatedAt,
+    };
   }
 
   private toPublicSuggestion(suggestion: Suggestion): PublicSuggestion {

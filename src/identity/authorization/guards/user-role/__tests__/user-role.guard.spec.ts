@@ -189,14 +189,20 @@ describe('UserRoleGuard', () => {
         isActive: true,
       });
       const handler = SuggestionsController.prototype.createInternal;
+      const ownQueryHandler = SuggestionsController.prototype.findMineInternal;
       const activation = guard.canActivate(
         contextFor(SuggestionsController, handler),
+      );
+      const ownQueryActivation = guard.canActivate(
+        contextFor(SuggestionsController, ownQueryHandler),
       );
 
       if (allowed) {
         await expect(activation).resolves.toBe(true);
+        await expect(ownQueryActivation).resolves.toBe(true);
       } else {
         await expect(activation).rejects.toMatchObject({ status: 403 });
+        await expect(ownQueryActivation).rejects.toMatchObject({ status: 403 });
       }
     },
   );
@@ -231,6 +237,10 @@ describe('UserRoleGuard', () => {
       const routes = [
         [VersionsController, VersionsController.prototype.findDevStatus],
         [SuggestionsController, SuggestionsController.prototype.findAll],
+        [
+          SuggestionsController,
+          SuggestionsController.prototype.findAllInternal,
+        ],
       ] as const;
 
       for (const [controller, handler] of routes) {
