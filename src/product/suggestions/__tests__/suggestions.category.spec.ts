@@ -13,17 +13,52 @@ import {
 } from '../entities/suggestion.entity';
 import { SuggestionsService } from '../suggestions.service';
 import { VersionItem } from '../../versions/entities/version-item.entity';
+import { Audience } from '../../audience/audience';
+import { BadRequestException } from '@nestjs/common';
 
 describe('SuggestionsService category behavior', () => {
+  it('rejects linking a public report to an internal item', async () => {
+    const { service, repository, versionItemRepository } =
+      createSuggestionsService();
+    const suggestion = Object.assign(new Suggestion(), {
+      id: 'public-report',
+      audience: Audience.PUBLIC,
+      status: SuggestionStatus.IN_PROGRESS,
+    });
+    const internalItem = Object.assign(new VersionItem(), {
+      id: 'internal-item',
+      audience: Audience.INTERNAL,
+    });
+    jest.spyOn(service, 'findOne').mockResolvedValue(suggestion);
+    jest
+      .spyOn(versionItemRepository, 'findOneBy')
+      .mockResolvedValue(internalItem);
+    const save = jest.spyOn(repository, 'save');
+
+    await expect(
+      service.markDone('public-report', { versionItemId: 'internal-item' }),
+    ).rejects.toThrow(BadRequestException);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('persists the selected category for a categorized suggestion or bug', async () => {
     const { service, repository } = createSuggestionsService();
+    const user = Object.assign(new User(), { id: 'user-1' });
     const suggestion = Object.assign(new Suggestion(), {
       id: 'suggestion-1',
+      audience: Audience.PUBLIC,
       category: SuggestionCategory.EVENTS,
+      user,
+      versionItem: Object.assign(new VersionItem(), {
+        id: 'internal-item',
+        type: 'feat',
+        description: 'Private item content',
+        audience: Audience.INTERNAL,
+        branch: 'internal/private-branch',
+      }),
     });
     jest.spyOn(repository, 'create').mockReturnValue(suggestion);
     jest.spyOn(repository, 'save').mockResolvedValue(suggestion);
-    const user = Object.assign(new User(), { id: 'user-1' });
 
     await expect(
       service.create(
@@ -38,21 +73,36 @@ describe('SuggestionsService category behavior', () => {
     ).resolves.toMatchObject({
       id: 'suggestion-1',
       category: SuggestionCategory.EVENTS,
+      versionItemId: null,
+      versionItem: null,
     });
     expect(repository.create).toHaveBeenCalledWith({
       title: 'Festival filter',
       description: 'Add a festival filter',
       type: SuggestionType.BUG,
       category: SuggestionCategory.EVENTS,
+      audience: Audience.PUBLIC,
       user,
     });
     expect(repository.save).toHaveBeenCalledWith(suggestion);
+    const publicResponse = await service.create(
+      {
+        title: 'Public feedback',
+        description: 'Public text',
+      },
+      user,
+    );
+    expect(publicResponse).not.toHaveProperty('audience');
+    expect(publicResponse).not.toHaveProperty('internalArea');
+    expect(publicResponse.user).not.toHaveProperty('password');
+    expect(publicResponse.versionItem).toBeNull();
   });
 
   it('persists an administrative category correction', async () => {
     const { service, repository } = createSuggestionsService();
     const suggestion = Object.assign(new Suggestion(), {
       id: 'suggestion-2',
+      audience: Audience.PUBLIC,
       category: SuggestionCategory.ALBUMS,
     });
     jest.spyOn(service, 'findOne').mockResolvedValue(suggestion);
@@ -136,16 +186,18 @@ describe('SuggestionsService category behavior', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           userId: 'user-1',
+          audience: Audience.PUBLIC,
           type: SuggestionType.SUGGESTION,
           category: SuggestionCategory.EVENTS,
         }),
       }),
     );
     expect(countQuery.where).toHaveBeenCalledWith(
-      's.type = :type AND s.userId = :userId AND s.category = :category',
+      's.type = :type AND s.userId = :userId AND s.audience = :audience AND s.category = :category',
       {
         type: SuggestionType.SUGGESTION,
         userId: 'user-1',
+        audience: Audience.PUBLIC,
         category: SuggestionCategory.EVENTS,
       },
     );
@@ -180,6 +232,7 @@ function createSuggestionsService() {
   return {
     service: new SuggestionsService(repository, versionItemRepository),
     repository,
+    versionItemRepository,
     countQuery,
   };
 }

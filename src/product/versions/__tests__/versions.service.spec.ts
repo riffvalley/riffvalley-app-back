@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Version, VersionStatus } from '../entities/version.entity';
 import {
   ChangeType,
@@ -9,10 +9,17 @@ import {
   VersionItem,
 } from '../entities/version-item.entity';
 import { VersionsService } from '../versions.service';
+import { Audience } from '../../audience/audience';
 
 type VersionsRepository = Pick<
   Repository<Version>,
-  'create' | 'find' | 'findOne' | 'findAndCount' | 'save' | 'remove'
+  | 'create'
+  | 'find'
+  | 'findOne'
+  | 'findAndCount'
+  | 'createQueryBuilder'
+  | 'save'
+  | 'remove'
 >;
 
 type VersionItemsRepository = Pick<
@@ -30,6 +37,7 @@ describe('VersionsService', () => {
       find: jest.fn(),
       findOne: jest.fn(),
       findAndCount: jest.fn(),
+      createQueryBuilder: jest.fn(),
       save: jest.fn(),
       remove: jest.fn(),
     };
@@ -85,8 +93,14 @@ describe('VersionsService', () => {
           priority: Priority.HIGH,
           branch: 'internal/release-branch',
           state: DevState.DONE,
-          audience: 'internal',
+          audience: Audience.PUBLIC,
           backUser: { id: 'internal-user' },
+        }),
+        Object.assign(new VersionItem(), {
+          id: 'item-internal',
+          type: ChangeType.FIX,
+          description: 'Internal only',
+          audience: Audience.INTERNAL,
         }),
       ],
       createdAt: new Date('2026-11-30T00:00:00.000Z'),
@@ -95,7 +109,8 @@ describe('VersionsService', () => {
       publishedAt: new Date('2026-11-30T00:00:00.000Z'),
       status: VersionStatus.EN_PRODUCCION,
     });
-    versionsRepository.find.mockResolvedValue([version]);
+    const queryBuilder = createPublicQueryBuilder([version]);
+    versionsRepository.createQueryBuilder.mockReturnValue(queryBuilder);
 
     const response = await service.findPublic();
     expect(response).toEqual([
@@ -111,10 +126,23 @@ describe('VersionsService', () => {
         ],
       }),
     ]);
-    expect(versionsRepository.find).toHaveBeenCalledWith({
-      where: { isActive: true, status: VersionStatus.EN_PRODUCCION },
-      order: { publishedAt: 'DESC', releaseDate: 'DESC', createdAt: 'DESC' },
-    });
+    expect(versionsRepository.createQueryBuilder).toHaveBeenCalledWith(
+      'version',
+    );
+    expect(queryBuilder.leftJoinAndSelect).toHaveBeenCalledWith(
+      'version.items',
+      'item',
+      'item.audience = :audience',
+      { audience: Audience.PUBLIC },
+    );
+    expect(queryBuilder.where).toHaveBeenCalledWith(
+      'version.isActive = :isActive',
+      { isActive: true },
+    );
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+      'version.status = :status',
+      { status: VersionStatus.EN_PRODUCCION },
+    );
     expect(response[0]?.items[0]).not.toHaveProperty('branch');
     expect(response[0]?.items[0]).not.toHaveProperty('state');
     expect(response[0]?.items[0]).not.toHaveProperty('priority');
@@ -139,6 +167,13 @@ describe('VersionsService', () => {
           type: ChangeType.FIX,
           description: 'Fix',
           branch: 'internal/fix-branch',
+          audience: Audience.PUBLIC,
+        }),
+        Object.assign(new VersionItem(), {
+          id: 'item-internal',
+          type: ChangeType.FEAT,
+          description: 'Internal patch',
+          audience: Audience.INTERNAL,
         }),
       ],
       createdAt: new Date('2026-11-30T00:00:00.000Z'),
@@ -147,7 +182,8 @@ describe('VersionsService', () => {
       publishedAt: undefined,
       status: VersionStatus.EN_PRODUCCION,
     });
-    versionsRepository.findAndCount.mockResolvedValue([[version], 1]);
+    const queryBuilder = createPublicQueryBuilder([version], 1);
+    versionsRepository.createQueryBuilder.mockReturnValue(queryBuilder);
 
     const response = await service.findProductionPaginated(1, 9);
     expect(response).toEqual({
@@ -165,12 +201,14 @@ describe('VersionsService', () => {
       limit: 9,
       totalPages: 1,
     });
-    expect(versionsRepository.findAndCount).toHaveBeenCalledWith({
-      where: { status: VersionStatus.EN_PRODUCCION },
-      order: { publishedAt: 'DESC', releaseDate: 'DESC', createdAt: 'DESC' },
-      take: 9,
-      skip: 0,
-    });
+    expect(queryBuilder.leftJoinAndSelect).toHaveBeenCalledWith(
+      'version.items',
+      'item',
+      'item.audience = :audience',
+      { audience: Audience.PUBLIC },
+    );
+    expect(queryBuilder.take).toHaveBeenCalledWith(9);
+    expect(queryBuilder.skip).toHaveBeenCalledWith(0);
     expect(response.data[0]).not.toHaveProperty('status');
     expect(response.data[0]).not.toHaveProperty('isActive');
     expect(response.data[0]?.items[0]).not.toHaveProperty('branch');
@@ -198,3 +236,20 @@ describe('VersionsService', () => {
     expect(versionsRepository.save).toHaveBeenCalledWith(version);
   });
 });
+
+function createPublicQueryBuilder(
+  versions: Version[],
+  total = versions.length,
+): SelectQueryBuilder<Version> {
+  return Object.assign(Object.create(null) as SelectQueryBuilder<Version>, {
+    leftJoinAndSelect: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    andWhere: jest.fn().mockReturnThis(),
+    orderBy: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
+    take: jest.fn().mockReturnThis(),
+    skip: jest.fn().mockReturnThis(),
+    getMany: jest.fn().mockResolvedValue(versions),
+    getManyAndCount: jest.fn().mockResolvedValue([versions, total]),
+  });
+}

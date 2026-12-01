@@ -15,6 +15,7 @@ import { CreateVersionItemDto } from './dto/create-version-item.dto';
 import { UpdateVersionItemDto } from './dto/update-version-item.dto';
 import { PublicVersion } from './dto/public-version.dto';
 import { DevState } from './entities/version-item.entity';
+import { Audience } from '../audience/audience';
 
 @Injectable()
 export class VersionsService {
@@ -47,6 +48,7 @@ export class VersionsService {
       publishedAt: dto.publishedAt ? new Date(dto.publishedAt) : undefined,
       items: dto.items?.map((i) =>
         this.itemsRepo.create({
+          audience: Audience.PUBLIC,
           type: i.type,
           description: i.description,
           scope: i.scope,
@@ -152,6 +154,7 @@ export class VersionsService {
     const state = version ? (dto.state ?? DevState.TODO) : DevState.TODO;
 
     const item = this.itemsRepo.create({
+      audience: Audience.PUBLIC,
       type: dto.type,
       description: dto.description,
       scope: dto.scope,
@@ -276,10 +279,19 @@ export class VersionsService {
   }
 
   async findPublic(): Promise<PublicVersion[]> {
-    const all = await this.versionsRepo.find({
-      where: { isActive: true, status: VersionStatus.EN_PRODUCCION },
-      order: { publishedAt: 'DESC', releaseDate: 'DESC', createdAt: 'DESC' },
-    });
+    const all = await this.versionsRepo
+      .createQueryBuilder('version')
+      .leftJoinAndSelect('version.items', 'item', 'item.audience = :audience', {
+        audience: Audience.PUBLIC,
+      })
+      .where('version.isActive = :isActive', { isActive: true })
+      .andWhere('version.status = :status', {
+        status: VersionStatus.EN_PRODUCCION,
+      })
+      .orderBy('version.publishedAt', 'DESC')
+      .addOrderBy('version.releaseDate', 'DESC')
+      .addOrderBy('version.createdAt', 'DESC')
+      .getMany();
     return all.map((version) => this.toPublicVersion(version));
   }
 
@@ -323,12 +335,20 @@ export class VersionsService {
   }> {
     const skip = (page - 1) * limit;
 
-    const [data, total] = await this.versionsRepo.findAndCount({
-      where: { status: VersionStatus.EN_PRODUCCION },
-      order: { publishedAt: 'DESC', releaseDate: 'DESC', createdAt: 'DESC' },
-      take: limit,
-      skip: skip,
-    });
+    const [data, total] = await this.versionsRepo
+      .createQueryBuilder('version')
+      .leftJoinAndSelect('version.items', 'item', 'item.audience = :audience', {
+        audience: Audience.PUBLIC,
+      })
+      .where('version.status = :status', {
+        status: VersionStatus.EN_PRODUCCION,
+      })
+      .orderBy('version.publishedAt', 'DESC')
+      .addOrderBy('version.releaseDate', 'DESC')
+      .addOrderBy('version.createdAt', 'DESC')
+      .take(limit)
+      .skip(skip)
+      .getManyAndCount();
 
     return {
       data: data.map((version) => this.toPublicVersion(version)),
@@ -367,11 +387,9 @@ export class VersionsService {
       link: version.link,
       createdAt: version.createdAt,
       publishedAt: version.publishedAt,
-      items: (version.items ?? []).map(({ id, type, description }) => ({
-        id,
-        type,
-        description,
-      })),
+      items: (version.items ?? [])
+        .filter((item) => item.audience === Audience.PUBLIC)
+        .map(({ id, type, description }) => ({ id, type, description })),
     };
   }
 }

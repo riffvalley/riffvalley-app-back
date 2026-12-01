@@ -20,6 +20,8 @@ import {
 } from './dto/update-suggestion.dto';
 import { User } from '../../identity/auth/entities/user.entity';
 import { VersionItem } from '../versions/entities/version-item.entity';
+import { Audience, haveCompatibleAudiences } from '../audience/audience';
+import { PublicSuggestion } from './dto/public-suggestion.dto';
 
 @Injectable()
 export class SuggestionsService {
@@ -30,14 +32,26 @@ export class SuggestionsService {
     private readonly versionItemRepo: Repository<VersionItem>,
   ) {}
 
-  async create(dto: CreateSuggestionDto, user: User): Promise<Suggestion> {
-    const suggestion = this.repo.create({ ...dto, user });
-    return this.repo.save(suggestion);
+  async create(
+    dto: CreateSuggestionDto,
+    user: User,
+  ): Promise<PublicSuggestion> {
+    const suggestion = this.repo.create({
+      title: dto.title,
+      description: dto.description,
+      type: dto.type,
+      priority: dto.priority,
+      category: dto.category,
+      audience: Audience.PUBLIC,
+      user,
+    });
+    return this.toPublicSuggestion(await this.repo.save(suggestion));
   }
 
   private async getCounts(filters: {
     type?: SuggestionType;
     userId?: string;
+    audience?: Audience;
     category?: SuggestionCategoryFilter;
   }) {
     const qb = this.repo
@@ -53,6 +67,10 @@ export class SuggestionsService {
     if (filters.userId) {
       conditions.push('s.userId = :userId');
       parameters.userId = filters.userId;
+    }
+    if (filters.audience) {
+      conditions.push('s.audience = :audience');
+      parameters.audience = filters.audience;
     }
     if (filters.category === 'uncategorized') {
       conditions.push('s.category IS NULL');
@@ -87,7 +105,10 @@ export class SuggestionsService {
   }
 
   async findByUser(user: User, filters: SuggestionsQueryDto) {
-    const where: FindOptionsWhere<Suggestion> = { userId: user.id };
+    const where: FindOptionsWhere<Suggestion> = {
+      userId: user.id,
+      audience: Audience.PUBLIC,
+    };
     if (filters.type) where.type = filters.type;
     if (filters.status) where.status = filters.status;
     this.applyCategoryFilter(where, filters.category);
@@ -100,10 +121,14 @@ export class SuggestionsService {
       this.getCounts({
         type: filters.type,
         userId: user.id,
+        audience: Audience.PUBLIC,
         category: filters.category,
       }),
     ]);
-    return { data, counts };
+    return {
+      data: data.map((suggestion) => this.toPublicSuggestion(suggestion)),
+      counts,
+    };
   }
 
   private applyCategoryFilter(
@@ -130,9 +155,13 @@ export class SuggestionsService {
     const rows = await this.repo
       .createQueryBuilder('suggestion')
       .select('suggestion.id', 'id')
-      .where('suggestion.status = :status', {
-        status: SuggestionStatus.IN_PROGRESS,
-      })
+      .where(
+        'suggestion.status = :status AND suggestion.audience = :audience',
+        {
+          status: SuggestionStatus.IN_PROGRESS,
+          audience: Audience.PUBLIC,
+        },
+      )
       .getRawMany<{ id: string }>();
 
     return rows.map((row) => row.id);
@@ -184,6 +213,11 @@ export class SuggestionsService {
     if (!versionItem) {
       throw new NotFoundException(`VersionItem ${dto.versionItemId} not found`);
     }
+    if (!haveCompatibleAudiences(suggestion.audience, versionItem.audience)) {
+      throw new BadRequestException(
+        'Suggestion and VersionItem must have compatible audiences',
+      );
+    }
 
     suggestion.status = SuggestionStatus.DONE;
     suggestion.versionItem = versionItem;
@@ -200,5 +234,42 @@ export class SuggestionsService {
   async remove(id: string): Promise<void> {
     const suggestion = await this.findOne(id);
     await this.repo.remove(suggestion);
+  }
+
+  private toPublicSuggestion(suggestion: Suggestion): PublicSuggestion {
+    const versionItem =
+      suggestion.versionItem?.audience === Audience.PUBLIC
+        ? suggestion.versionItem
+        : null;
+
+    return {
+      id: suggestion.id,
+      title: suggestion.title,
+      description: suggestion.description,
+      type: suggestion.type,
+      category: suggestion.category,
+      status: suggestion.status,
+      priority: suggestion.priority,
+      isRead: suggestion.isRead,
+      rejectionReason: suggestion.rejectionReason,
+      userId: suggestion.userId,
+      user: suggestion.user
+        ? {
+            id: suggestion.user.id,
+            username: suggestion.user.username,
+            image: suggestion.user.image,
+          }
+        : null,
+      versionItemId: versionItem?.id ?? null,
+      versionItem: versionItem
+        ? {
+            id: versionItem.id,
+            type: versionItem.type,
+            description: versionItem.description,
+          }
+        : null,
+      createdAt: suggestion.createdAt,
+      updatedAt: suggestion.updatedAt,
+    };
   }
 }

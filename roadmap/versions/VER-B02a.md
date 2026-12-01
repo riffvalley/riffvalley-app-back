@@ -1,6 +1,7 @@
 # VER-B02a — Modelo de audiencia pública e interna
 
-**Estado:** COMPLETADA Y CERRADA el 2026-12-01, con aceptación explícita del usuario. VER-B02b continúa en una fase separada.
+**Estado:** COMPLETADA Y CERRADA el 2026-12-01, con aceptación explícita del usuario. B02b está cerrada y B02c está en revisión; B02c retiró la compatibilidad runtime de clasificación ausente al introducir el esquema definitivo.
+**Nota de estado:** las descripciones de persistencia y dependencias que siguen son el plan de B02a tal como existía al cerrarse; B02c las reemplaza por el modelo definitivo documentado en su propio registro.
 **Base:** rama backend `feat/ver-versions-management`, con B01a (`80449af13150ca3c853c9a9f71444c8b162aced7`) y su cierre documental (`4a5dc49437480bea674e545e0ae64ee106735141`).
 **Fuente funcional canónica:** [VER-00 canónica](https://github.com/riffvalley/riffvalley-app-front/blob/beta/roadmap/versions/VER-00.md), decisiones D-01–D-20. Este registro cubre solo la implementación de B02a y no duplica esas reglas.
 **Dependencia:** VER-B01a completada. B01b continúa bloqueada hasta VER-B02 completa.
@@ -31,13 +32,13 @@ La audiencia afectará estos puntos al completar el bloque B02, sin cambiarlos e
 
 ## Modelo implementado y límites de persistencia
 
-Se introduce `Audience` con los valores exactos `public` e `internal`, junto con validación de valores de ejecución, resolución de ausencias históricas y comparación segura de audiencias para un vínculo.
+Se introdujo `Audience` con los valores exactos `public` e `internal`, junto con validación de valores de ejecución, una resolución transitoria de ausencias históricas y comparación segura de audiencias para un vínculo.
 
 `resolveAudience(null | undefined)` interpreta únicamente una clasificación ausente como `public`, para representar compatibilidad histórica. Un valor desconocido devuelve `null`; nunca se transforma silenciosamente en público. Las asociaciones solo son compatibles si ambos valores pertenecen al enum y coinciden.
 
-La audiencia ausente se interpreta como pública únicamente como puente para los registros anteriores al backfill. Tras B02c, cada fila persistida de `Suggestion` y `VersionItem` deberá tener un valor explícito no nulo aceptado por el catálogo `public/internal`; valores desconocidos deben fallar en validación y nunca convertirse automáticamente en públicos.
+La resolución temporal de audiencia ausente a pública se eliminó en B02c. El único tratamiento histórico fue el backfill de una vez en la migración; cada fila persistida debe tener ahora un valor no nulo válido. Los valores ausentes/desconocidos fallan cerrados en runtime y nunca se convierten automáticamente en públicos.
 
-En esta fase la clasificación es un modelo de dominio puro compartido por los dos dominios; **no** se añaden todavía propiedades decoradas con `@Column` a `Suggestion` o `VersionItem`, ni campos de DTO. Ese registro persistente se difiere a B02c para incorporarlo junto con su migración, backfill y valores por defecto, manteniendo el esquema actual y TypeORM coherentes. Por tanto, en este commit no se puede crear ni consultar todavía una fila interna persistida.
+En B02a la clasificación era un modelo de dominio puro compartido por los dos dominios; se difirieron las propiedades TypeORM para mantener el estado de ese commit compatible con el esquema. B02c las incorporó con la migración definitiva, sin defaults ni compatibilidad legacy en runtime. B02a por sí sola no podía crear ni consultar filas internas persistidas.
 
 La definición compartida vive en `src/product/audience/` como responsabilidad transversal acotada; no crea un módulo Nest, providers ni infraestructura. B02d podrá reutilizar la misma enum en DTOs y B02c en la definición de columnas. La regla de asociación se entrega como función pura para validación de dominio; su aplicación en los servicios/contratos se completa en B02d.
 

@@ -3,10 +3,12 @@ import { Audience } from '../audience';
 import {
   INTERNAL_AREA_LABELS,
   InternalArea,
-  isCategoryCompatibleWithAudience,
   isInternalArea,
-  isPublicSuggestionCategory,
 } from '../internal-area';
+import {
+  isCategoryCompatibleWithAudience,
+  isPublicSuggestionCategory,
+} from '../category-validation';
 
 const expectedAreas: Array<[InternalArea, string]> = [
   [InternalArea.EDITORIAL, 'Editorial'],

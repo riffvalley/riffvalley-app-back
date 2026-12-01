@@ -2,19 +2,13 @@ import { getMetadataArgsStorage } from 'typeorm';
 import { Suggestion } from '../../suggestions/entities/suggestion.entity';
 import { Version } from '../../versions/entities/version.entity';
 import { VersionItem } from '../../versions/entities/version-item.entity';
-import {
-  Audience,
-  haveCompatibleAudiences,
-  isAudience,
-  resolveAudience,
-} from '../audience';
+import { Audience, haveCompatibleAudiences, isAudience } from '../audience';
 
 describe('audience model', () => {
   it.each([Audience.PUBLIC, Audience.INTERNAL])(
     'accepts the supported audience %s',
     (audience) => {
       expect(isAudience(audience)).toBe(true);
-      expect(resolveAudience(audience)).toBe(audience);
     },
   );
 
@@ -22,13 +16,12 @@ describe('audience model', () => {
     'rejects unknown audience value %s',
     (audience) => {
       expect(isAudience(audience)).toBe(false);
-      expect(resolveAudience(audience)).toBeNull();
     },
   );
 
-  it('treats an absent historical classification as public', () => {
-    expect(resolveAudience(undefined)).toBe(Audience.PUBLIC);
-    expect(resolveAudience(null)).toBe(Audience.PUBLIC);
+  it('does not classify absent historical values at runtime', () => {
+    expect(isAudience(undefined)).toBe(false);
+    expect(isAudience(null)).toBe(false);
   });
 
   it.each([
@@ -68,6 +61,22 @@ describe('audience model', () => {
       (column) =>
         column.target === VersionItem && column.propertyName === 'scope',
     );
+    const suggestionAudience = metadata.columns.find(
+      (column) =>
+        column.target === Suggestion && column.propertyName === 'audience',
+    );
+    const itemAudience = metadata.columns.find(
+      (column) =>
+        column.target === VersionItem && column.propertyName === 'audience',
+    );
+    const suggestionArea = metadata.columns.find(
+      (column) =>
+        column.target === Suggestion && column.propertyName === 'internalArea',
+    );
+    const itemArea = metadata.columns.find(
+      (column) =>
+        column.target === VersionItem && column.propertyName === 'internalArea',
+    );
 
     expect(reportToItem?.options?.nullable).toBe(true);
     expect(itemToVersion?.options?.nullable).toBe(true);
@@ -75,5 +84,22 @@ describe('audience model', () => {
     expect(scope?.options).toEqual(
       expect.objectContaining({ type: 'varchar', length: 100, nullable: true }),
     );
+    expect(suggestionAudience?.options).toEqual(
+      expect.objectContaining({
+        type: 'enum',
+        enum: Audience,
+        enumName: 'audience_enum',
+      }),
+    );
+    expect(suggestionAudience?.options).not.toHaveProperty('default');
+    expect(itemAudience?.options).toEqual(suggestionAudience?.options);
+    expect(suggestionArea?.options).toEqual(
+      expect.objectContaining({
+        type: 'enum',
+        nullable: true,
+        enumName: 'internal_area_enum',
+      }),
+    );
+    expect(itemArea?.options).toEqual(suggestionArea?.options);
   });
 });

@@ -10,6 +10,7 @@ import {
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException } from '@nestjs/common';
 import { CreateVersionItemDto } from '../dto/create-version-item.dto';
+import { Audience } from '../../audience/audience';
 
 type VersionsRepository = Pick<
   Repository<Version>,
@@ -115,6 +116,10 @@ describe('VersionsService Logic', () => {
 
     expect(result.version).toBeNull();
     expect(result.state).toBe(DevState.TODO);
+    expect(result.audience).toBe(Audience.PUBLIC);
+    expect(itemsRepoMock.create).toHaveBeenCalledWith(
+      expect.objectContaining({ audience: Audience.PUBLIC }),
+    );
   });
 
   it('should list independent items', async () => {
