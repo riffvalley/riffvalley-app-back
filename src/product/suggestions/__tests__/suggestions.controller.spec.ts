@@ -92,4 +92,18 @@ describe('SuggestionsController authorization metadata', () => {
       );
     }
   });
+
+  it('protects internal report creation from user and collaborator roles', () => {
+    const routeHandler = handler('createInternal');
+    expect(Reflect.getMetadata(METHOD_METADATA, routeHandler)).toBe(1);
+    expect(Reflect.getMetadata(PATH_METADATA, routeHandler)).toBe('internal');
+    const minimumRole = Reflect.getMetadata(META_MINIMUM_ROLE, routeHandler);
+    expect(minimumRole).toBe(ValidRoles.riffvalley);
+    expect(roleMeetsMinimum(ValidRoles.user, minimumRole)).toBe(false);
+    expect(roleMeetsMinimum(ValidRoles.collaborator, minimumRole)).toBe(false);
+    expect(roleMeetsMinimum(ValidRoles.riffvalley, minimumRole)).toBe(true);
+    expect(roleMeetsMinimum(ValidRoles.superadmin, minimumRole)).toBe(true);
+    const guards: unknown = Reflect.getMetadata(GUARDS_METADATA, routeHandler);
+    expect(guards).toContain(UserRoleGuard);
+  });
 });

@@ -235,6 +235,77 @@ describe('VersionsService', () => {
     expect(version.publishedAt).toEqual(new Date('2026-10-22T12:30:00.000Z'));
     expect(versionsRepository.save).toHaveBeenCalledWith(version);
   });
+
+  it('allows release when public items are complete and internal items are pending', async () => {
+    const version = Object.assign(new Version(), {
+      id: 'v-public-ready',
+      status: VersionStatus.EN_DESARROLLO,
+      items: [
+        Object.assign(new VersionItem(), {
+          audience: Audience.PUBLIC,
+          state: DevState.DONE,
+        }),
+        Object.assign(new VersionItem(), {
+          audience: Audience.INTERNAL,
+          state: DevState.TODO,
+        }),
+      ],
+    });
+    versionsRepository.findOne.mockResolvedValue(version);
+    versionsRepository.save.mockResolvedValue(version);
+
+    await expect(
+      service.update('v-public-ready', { status: VersionStatus.EN_PRODUCCION }),
+    ).resolves.toBe(version);
+    expect(version.status).toBe(VersionStatus.EN_PRODUCCION);
+    expect(versionsRepository.save).toHaveBeenCalledWith(version);
+  });
+
+  it('rejects release when there are no public items', async () => {
+    const version = Object.assign(new Version(), {
+      id: 'v-internal-only',
+      status: VersionStatus.EN_DESARROLLO,
+      items: [
+        Object.assign(new VersionItem(), {
+          audience: Audience.INTERNAL,
+          state: DevState.DONE,
+        }),
+      ],
+    });
+    versionsRepository.findOne.mockResolvedValue(version);
+
+    await expect(
+      service.update('v-internal-only', {
+        status: VersionStatus.EN_PRODUCCION,
+      }),
+    ).rejects.toThrow('Cannot release a version without public items.');
+    expect(versionsRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects release when any public item is pending', async () => {
+    const version = Object.assign(new Version(), {
+      id: 'v-public-pending',
+      status: VersionStatus.EN_DESARROLLO,
+      items: [
+        Object.assign(new VersionItem(), {
+          audience: Audience.PUBLIC,
+          state: DevState.IN_PROGRESS,
+        }),
+        Object.assign(new VersionItem(), {
+          audience: Audience.INTERNAL,
+          state: DevState.TODO,
+        }),
+      ],
+    });
+    versionsRepository.findOne.mockResolvedValue(version);
+
+    await expect(
+      service.update('v-public-pending', {
+        status: VersionStatus.EN_PRODUCCION,
+      }),
+    ).rejects.toThrow('Cannot release version with pending public items.');
+    expect(versionsRepository.save).not.toHaveBeenCalled();
+  });
 });
 
 function createPublicQueryBuilder(

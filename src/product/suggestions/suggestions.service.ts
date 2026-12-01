@@ -22,6 +22,10 @@ import { User } from '../../identity/auth/entities/user.entity';
 import { VersionItem } from '../versions/entities/version-item.entity';
 import { Audience, haveCompatibleAudiences } from '../audience/audience';
 import { PublicSuggestion } from './dto/public-suggestion.dto';
+import { CreateInternalSuggestionDto } from './dto/create-internal-suggestion.dto';
+import { InternalSuggestion } from './dto/internal-suggestion.dto';
+import { isCategoryCompatibleWithAudience } from '../audience/category-validation';
+import { isInternalArea } from '../audience/internal-area';
 
 @Injectable()
 export class SuggestionsService {
@@ -36,6 +40,9 @@ export class SuggestionsService {
     dto: CreateSuggestionDto,
     user: User,
   ): Promise<PublicSuggestion> {
+    if (!isCategoryCompatibleWithAudience(Audience.PUBLIC, dto.category)) {
+      throw new BadRequestException('Invalid category for public suggestion');
+    }
     const suggestion = this.repo.create({
       title: dto.title,
       description: dto.description,
@@ -46,6 +53,39 @@ export class SuggestionsService {
       user,
     });
     return this.toPublicSuggestion(await this.repo.save(suggestion));
+  }
+
+  async createInternal(
+    dto: CreateInternalSuggestionDto,
+    user: User,
+  ): Promise<InternalSuggestion> {
+    if (dto.internalArea !== undefined && !isInternalArea(dto.internalArea)) {
+      throw new BadRequestException('Invalid internal area');
+    }
+
+    const suggestion = this.repo.create({
+      title: dto.title,
+      description: dto.description,
+      type: dto.type,
+      priority: dto.priority,
+      audience: Audience.INTERNAL,
+      internalArea: dto.internalArea ?? null,
+      category: null,
+      user,
+    });
+    const saved = await this.repo.save(suggestion);
+    return {
+      id: saved.id,
+      title: saved.title,
+      description: saved.description,
+      type: saved.type,
+      internalArea: saved.internalArea,
+      status: saved.status,
+      priority: saved.priority,
+      userId: user.id,
+      createdAt: saved.createdAt,
+      updatedAt: saved.updatedAt,
+    };
   }
 
   private async getCounts(filters: {
@@ -169,7 +209,17 @@ export class SuggestionsService {
 
   async update(id: string, dto: UpdateSuggestionDto): Promise<Suggestion> {
     const suggestion = await this.findOne(id);
-    Object.assign(suggestion, dto);
+    if (
+      dto.category !== undefined &&
+      !isCategoryCompatibleWithAudience(suggestion.audience, dto.category)
+    ) {
+      throw new BadRequestException('Invalid category for suggestion audience');
+    }
+    if (dto.title !== undefined) suggestion.title = dto.title;
+    if (dto.description !== undefined) suggestion.description = dto.description;
+    if (dto.type !== undefined) suggestion.type = dto.type;
+    if (dto.priority !== undefined) suggestion.priority = dto.priority;
+    if (dto.category !== undefined) suggestion.category = dto.category;
     return this.repo.save(suggestion);
   }
 

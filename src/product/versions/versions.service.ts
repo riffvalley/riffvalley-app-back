@@ -91,12 +91,20 @@ export class VersionsService {
       dto.status === VersionStatus.EN_PRODUCCION &&
       v.status !== VersionStatus.EN_PRODUCCION
     ) {
-      const pendingItems = v.items.filter(
+      const publicItems = v.items.filter(
+        (item) => item.audience === Audience.PUBLIC,
+      );
+      if (publicItems.length === 0) {
+        throw new BadRequestException(
+          'Cannot release a version without public items.',
+        );
+      }
+      const pendingPublicItems = publicItems.filter(
         (item) => item.state !== DevState.DONE,
       );
-      if (pendingItems.length > 0) {
+      if (pendingPublicItems.length > 0) {
         throw new BadRequestException(
-          'Cannot release version with pending items.',
+          'Cannot release version with pending public items.',
         );
       }
       v.status = VersionStatus.EN_PRODUCCION;

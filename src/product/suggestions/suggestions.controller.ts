@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { SuggestionsService } from './suggestions.service';
 import { CreateSuggestionDto } from './dto/create-suggestion.dto';
+import { CreateInternalSuggestionDto } from './dto/create-internal-suggestion.dto';
 import { SuggestionsQueryDto } from './dto/suggestions-query.dto';
 import {
   UpdateSuggestionDto,
@@ -30,6 +31,15 @@ export class SuggestionsController {
   @Auth()
   create(@Body() dto: CreateSuggestionDto, @GetUser() user: User) {
     return this.suggestionsService.create(dto, user);
+  }
+
+  @Post('internal')
+  @Auth(ValidRoles.riffvalley)
+  createInternal(
+    @Body() dto: CreateInternalSuggestionDto,
+    @GetUser() user: User,
+  ) {
+    return this.suggestionsService.createInternal(dto, user);
   }
 
   @Get()
