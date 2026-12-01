@@ -198,6 +198,26 @@ describe('SuggestionsService category behavior', () => {
     expect(suggestion.audience).toBe(Audience.INTERNAL);
   });
 
+  it('rejects the shared other ID as an internal Suggestion public category', async () => {
+    const { service, repository } = createSuggestionsService();
+    const suggestion = Object.assign(new Suggestion(), {
+      id: 'internal-report-other',
+      audience: Audience.INTERNAL,
+      internalArea: InternalArea.OTHER,
+      category: null,
+    });
+    jest.spyOn(service, 'findOne').mockResolvedValue(suggestion);
+    const save = jest.spyOn(repository, 'save').mockResolvedValue(suggestion);
+
+    await expect(
+      service.update('internal-report-other', {
+        category: SuggestionCategory.OTHER,
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(save).not.toHaveBeenCalled();
+    expect(suggestion.category).toBeNull();
+  });
+
   it('does not expose a loaded internal item through a public own-report response', async () => {
     const { service, repository, countQuery } = createSuggestionsService();
     const suggestion = Object.assign(new Suggestion(), {

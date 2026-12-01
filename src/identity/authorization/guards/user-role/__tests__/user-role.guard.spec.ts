@@ -175,6 +175,32 @@ describe('UserRoleGuard', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 
+  it.each([
+    [ValidRoles.user, false],
+    [ValidRoles.collaborator, false],
+    [ValidRoles.riffvalley, true],
+    [ValidRoles.superadmin, true],
+  ])(
+    'applies the persisted role hierarchy to internal Suggestion creation (%s)',
+    async (role, allowed) => {
+      findIdentityById.mockResolvedValue({
+        id: 'user-id',
+        role,
+        isActive: true,
+      });
+      const handler = SuggestionsController.prototype.createInternal;
+      const activation = guard.canActivate(
+        contextFor(SuggestionsController, handler),
+      );
+
+      if (allowed) {
+        await expect(activation).resolves.toBe(true);
+      } else {
+        await expect(activation).rejects.toMatchObject({ status: 403 });
+      }
+    },
+  );
+
   it('allows superadmin to satisfy every minimum', async () => {
     findIdentityById.mockResolvedValue({
       id: 'user-id',

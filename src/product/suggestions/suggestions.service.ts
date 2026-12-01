@@ -209,11 +209,16 @@ export class SuggestionsService {
 
   async update(id: string, dto: UpdateSuggestionDto): Promise<Suggestion> {
     const suggestion = await this.findOne(id);
-    if (
-      dto.category !== undefined &&
-      !isCategoryCompatibleWithAudience(suggestion.audience, dto.category)
-    ) {
-      throw new BadRequestException('Invalid category for suggestion audience');
+    if (dto.category !== undefined) {
+      const categoryIsCompatible =
+        suggestion.audience === Audience.INTERNAL
+          ? dto.category === null
+          : isCategoryCompatibleWithAudience(suggestion.audience, dto.category);
+      if (!categoryIsCompatible) {
+        throw new BadRequestException(
+          'Invalid category for suggestion audience',
+        );
+      }
     }
     if (dto.title !== undefined) suggestion.title = dto.title;
     if (dto.description !== undefined) suggestion.description = dto.description;
