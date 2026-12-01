@@ -31,11 +31,13 @@ export class VersionsController {
   // ---- Independent Items (Backlog) ----
   // Must be before :id routes to avoid conflict
   @Get('items')
+  @Auth(ValidRoles.superadmin)
   listIndependentItems() {
     return this.versionsService.listIndependentItems();
   }
 
   @Get('current/items')
+  @Auth(ValidRoles.superadmin)
   listCurrentVersionItems() {
     return this.versionsService.listCurrentVersionItems();
   }
@@ -68,11 +70,13 @@ export class VersionsController {
   }
 
   @Get('dev')
+  @Auth(ValidRoles.superadmin)
   findDevStatus() {
     return this.versionsService.findDevStatus();
   }
 
   @Get('draft/latest')
+  @Auth(ValidRoles.superadmin)
   findLatestDraft() {
     return this.versionsService.findLatestDraft();
   }
@@ -93,11 +97,13 @@ export class VersionsController {
   }
 
   @Get()
+  @Auth(ValidRoles.superadmin)
   findAll() {
     return this.versionsService.findAll();
   }
 
   @Get(':id')
+  @Auth(ValidRoles.superadmin)
   findOne(@Param('id') id: string) {
     return this.versionsService.findOne(id);
   }
@@ -116,6 +122,7 @@ export class VersionsController {
 
   // ---- Nested Items CRUD ----
   @Get(':versionId/items')
+  @Auth(ValidRoles.superadmin)
   listItems(@Param('versionId') versionId: string) {
     return this.versionsService.listItems(versionId);
   }

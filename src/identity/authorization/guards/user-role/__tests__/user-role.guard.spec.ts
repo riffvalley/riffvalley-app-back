@@ -18,6 +18,8 @@ import {
   ValidRoles,
 } from '../../../interfaces/valid-roles';
 import { UsersService } from '../../../../users/users.service';
+import { SuggestionsController } from '../../../../../product/suggestions/suggestions.controller';
+import { VersionsController } from '../../../../../product/versions/versions.controller';
 
 class AuthenticatedController {
   @Auth()
@@ -184,6 +186,49 @@ describe('UserRoleGuard', () => {
       const handler = MinimumRoleController.prototype[minimumRole];
       await expect(
         guard.canActivate(contextFor(MinimumRoleController, handler)),
+      ).resolves.toBe(true);
+    }
+  });
+
+  it.each([
+    [ValidRoles.user],
+    [ValidRoles.collaborator],
+    [ValidRoles.riffvalley],
+  ])(
+    'rejects persisted %s on the actual Versions and Suggestions admin handlers',
+    async (role) => {
+      findIdentityById.mockResolvedValue({
+        id: 'user-id',
+        role,
+        isActive: true,
+      });
+      const routes = [
+        [VersionsController, VersionsController.prototype.findDevStatus],
+        [SuggestionsController, SuggestionsController.prototype.findAll],
+      ] as const;
+
+      for (const [controller, handler] of routes) {
+        await expect(
+          guard.canActivate(contextFor(controller, handler)),
+        ).rejects.toMatchObject({ status: 403 });
+      }
+    },
+  );
+
+  it('allows persisted superadmin on the actual Versions and Suggestions admin handlers', async () => {
+    findIdentityById.mockResolvedValue({
+      id: 'user-id',
+      role: ValidRoles.superadmin,
+      isActive: true,
+    });
+    const routes = [
+      [VersionsController, VersionsController.prototype.findDevStatus],
+      [SuggestionsController, SuggestionsController.prototype.findAll],
+    ] as const;
+
+    for (const [controller, handler] of routes) {
+      await expect(
+        guard.canActivate(contextFor(controller, handler)),
       ).resolves.toBe(true);
     }
   });

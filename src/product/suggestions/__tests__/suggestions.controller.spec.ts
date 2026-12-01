@@ -42,11 +42,17 @@ describe('SuggestionsController authorization metadata', () => {
       const minimumRole = Reflect.getMetadata(META_MINIMUM_ROLE, routeHandler);
       expect(minimumRole).toBe(ValidRoles.superadmin);
       expect(roleMeetsMinimum(ValidRoles.user, minimumRole)).toBe(false);
+      expect(roleMeetsMinimum(ValidRoles.collaborator, minimumRole)).toBe(
+        false,
+      );
       expect(roleMeetsMinimum(ValidRoles.riffvalley, minimumRole)).toBe(false);
       expect(roleMeetsMinimum(ValidRoles.superadmin, minimumRole)).toBe(true);
-      expect(Reflect.getMetadata(GUARDS_METADATA, routeHandler)).toContain(
-        UserRoleGuard,
+      const guards: unknown = Reflect.getMetadata(
+        GUARDS_METADATA,
+        routeHandler,
       );
+      expect(guards).toHaveLength(2);
+      expect(guards).toContain(UserRoleGuard);
     }
   });
 
@@ -74,6 +80,16 @@ describe('SuggestionsController authorization metadata', () => {
       }
       expect(guards).toHaveLength(2);
       expect(guards).toContain(UserRoleGuard);
+      expect(roleMeetsMinimum(ValidRoles.user, ValidRoles.user)).toBe(true);
+      expect(roleMeetsMinimum(ValidRoles.collaborator, ValidRoles.user)).toBe(
+        true,
+      );
+      expect(roleMeetsMinimum(ValidRoles.riffvalley, ValidRoles.user)).toBe(
+        true,
+      );
+      expect(roleMeetsMinimum(ValidRoles.superadmin, ValidRoles.user)).toBe(
+        true,
+      );
     }
   });
 });

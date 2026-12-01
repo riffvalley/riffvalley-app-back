@@ -13,6 +13,7 @@ import { CreateVersionDto } from './dto/create-version.dto';
 import { UpdateVersionDto } from './dto/update-version.dto';
 import { CreateVersionItemDto } from './dto/create-version-item.dto';
 import { UpdateVersionItemDto } from './dto/update-version-item.dto';
+import { PublicVersion } from './dto/public-version.dto';
 import { DevState } from './entities/version-item.entity';
 
 @Injectable()
@@ -274,16 +275,12 @@ export class VersionsService {
     return this.versionsRepo.save(v);
   }
 
-  async findPublic(): Promise<Version[]> {
+  async findPublic(): Promise<PublicVersion[]> {
     const all = await this.versionsRepo.find({
-      where: { isActive: true },
+      where: { isActive: true, status: VersionStatus.EN_PRODUCCION },
       order: { publishedAt: 'DESC', releaseDate: 'DESC', createdAt: 'DESC' },
     });
-    // filtra items no públicos en memoria (si mantienes eager); si quitas eager, hazlo en query
-    return all.map((v) => ({
-      ...v,
-      items: v.items ?? [],
-    })) as Version[];
+    return all.map((version) => this.toPublicVersion(version));
   }
 
   async findDevStatus() {
@@ -318,7 +315,7 @@ export class VersionsService {
     page: number = 1,
     limit: number = 9,
   ): Promise<{
-    data: Version[];
+    data: PublicVersion[];
     total: number;
     page: number;
     limit: number;
@@ -334,7 +331,7 @@ export class VersionsService {
     });
 
     return {
-      data,
+      data: data.map((version) => this.toPublicVersion(version)),
       total,
       page,
       limit,
@@ -359,5 +356,22 @@ export class VersionsService {
     }
 
     return { version: latestProduction.version };
+  }
+
+  private toPublicVersion(version: Version): PublicVersion {
+    return {
+      id: version.id,
+      version: version.version,
+      releaseDate: version.releaseDate,
+      notes: version.notes,
+      link: version.link,
+      createdAt: version.createdAt,
+      publishedAt: version.publishedAt,
+      items: (version.items ?? []).map(({ id, type, description }) => ({
+        id,
+        type,
+        description,
+      })),
+    };
   }
 }
