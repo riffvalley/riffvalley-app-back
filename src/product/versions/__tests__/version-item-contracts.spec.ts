@@ -93,11 +93,21 @@ describe('VersionItem administrative contracts', () => {
   it('rejects attempts to mutate audience and state through internal updates', async () => {
     const errors = await validatePayload(UpdateInternalVersionItemDto, {
       audience: Audience.PUBLIC,
-      state: 'done',
     });
 
-    expect(errors.map((error) => error.property)).toEqual(
-      expect.arrayContaining(['audience', 'state']),
-    );
+    expect(errors.map((error) => error.property)).toEqual(['audience']);
+  });
+
+  it('accepts only the three internal states and rejects the public in_review state', async () => {
+    for (const state of ['todo', 'in_progress', 'done']) {
+      await expect(
+        validatePayload(UpdateInternalVersionItemDto, { state }),
+      ).resolves.toHaveLength(0);
+    }
+
+    const errors = await validatePayload(UpdateInternalVersionItemDto, {
+      state: 'in_review',
+    });
+    expect(errors.map((error) => error.property)).toContain('state');
   });
 });

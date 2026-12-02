@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, IsNull, FindOptionsWhere, In } from 'typeorm';
+import { Repository, IsNull, FindOptionsWhere } from 'typeorm';
 import { VersionItem } from './entities/version-item.entity';
 import { User } from '../../identity/auth/entities/user.entity';
 import { CreateVersionDto } from './dto/create-version.dto';
@@ -61,10 +61,53 @@ function assertPublicBranchForState(
   state: DevState,
   branch: string | null | undefined,
 ): void {
+  assertBranchFormat(branch);
   if (state !== DevState.TODO && !branch?.trim()) {
     throw new BadRequestException(
       'A Git branch is required for public items outside todo.',
     );
+  }
+}
+
+function assertBranchFormat(branch: string | null | undefined): void {
+  if (branch === null || branch === undefined) return;
+
+  const components = branch.split('/');
+  const hasInvalidCharacter = [...branch].some((character) => {
+    const code = character.charCodeAt(0);
+    return code <= 32 || code === 127 || '\\~^:?*[]'.includes(character);
+  });
+  if (
+    branch.length === 0 ||
+    branch.length > 200 ||
+    branch.trim() !== branch ||
+    branch.startsWith('-') ||
+    branch.startsWith('/') ||
+    branch.endsWith('/') ||
+    branch.endsWith('.') ||
+    branch.includes('..') ||
+    branch.includes('@{') ||
+    branch === '@' ||
+    branch.includes('//') ||
+    hasInvalidCharacter ||
+    components.some(
+      (component) =>
+        component.length === 0 ||
+        component.startsWith('.') ||
+        component.endsWith('.lock'),
+    )
+  ) {
+    throw new BadRequestException('Git branch name is invalid.');
+  }
+}
+
+function assertInternalState(state: DevState): void {
+  if (
+    state !== DevState.TODO &&
+    state !== DevState.IN_PROGRESS &&
+    state !== DevState.DONE
+  ) {
+    throw new BadRequestException('Invalid state for an internal item.');
   }
 }
 
@@ -221,7 +264,7 @@ export class VersionsService {
     if (filters.state === InternalItemBoardState.PENDING) {
       where.state = DevState.TODO;
     } else if (filters.state === InternalItemBoardState.IN_PROGRESS) {
-      where.state = In([DevState.IN_PROGRESS, DevState.IN_REVIEW]);
+      where.state = DevState.IN_PROGRESS;
     } else if (filters.state === InternalItemBoardState.COMPLETED) {
       where.state = DevState.DONE;
     }
@@ -245,6 +288,11 @@ export class VersionsService {
     }
 
     // 1. Si no esta en una version la tarea esta en estado de TODO
+    if (!version && dto.state !== undefined && dto.state !== DevState.TODO) {
+      throw new BadRequestException(
+        'Public backlog items must remain in todo state.',
+      );
+    }
     const state = version ? (dto.state ?? DevState.TODO) : DevState.TODO;
     assertPublicBranchForState(state, dto.branch);
 
@@ -267,6 +315,7 @@ export class VersionsService {
     dto: CreateInternalVersionItemDto,
   ): Promise<VersionItem> {
     assertNewPriority(dto.priority);
+    assertBranchFormat(dto.branch);
     if (dto.internalArea !== undefined && dto.internalArea !== null) {
       this.assertInternalArea(dto.internalArea);
     }
@@ -354,11 +403,21 @@ export class VersionsService {
     const effectiveVersion =
       newVersion !== undefined ? newVersion : item.version;
 
+    if (
+      newVersion === null &&
+      dto.state !== undefined &&
+      dto.state !== DevState.TODO
+    ) {
+      throw new BadRequestException(
+        'Public backlog items must remain in todo state.',
+      );
+    }
+
     // Rule 1: State can only be updated if it belongs to a version
     if (dto.state !== undefined) {
-      if (!effectiveVersion) {
+      if (!effectiveVersion && dto.state !== DevState.TODO) {
         throw new BadRequestException(
-          'Cannot update state of an independent item. Assign it to a version first.',
+          'Public backlog items must remain in todo state.',
         );
       }
       item.state = dto.state;
@@ -393,6 +452,8 @@ export class VersionsService {
     if (dto.internalArea !== undefined && dto.internalArea !== null) {
       this.assertInternalArea(dto.internalArea);
     }
+    if (dto.branch !== undefined) assertBranchFormat(dto.branch);
+    if (dto.state !== undefined) assertInternalState(dto.state);
     if (dto.type !== undefined) item.type = dto.type;
     if (dto.description !== undefined) item.description = dto.description;
     if (dto.scope !== undefined) item.scope = dto.scope;
@@ -400,6 +461,7 @@ export class VersionsService {
     if (dto.internalArea !== undefined) {
       item.internalArea = dto.internalArea;
     }
+    if (dto.state !== undefined) item.state = dto.state;
     if (dto.branch !== undefined) item.branch = dto.branch;
     if (dto.backUserId !== undefined) {
       item.backUser = dto.backUserId

@@ -109,7 +109,6 @@ describe('VersionsService Logic', () => {
       type: ChangeType.FEAT,
       description: 'Independent item',
       branch: 'feat/independent',
-      state: DevState.IN_PROGRESS, // Should be ignored/overridden if logic enforces TODO
     };
 
     itemsRepoMock.create.mockImplementation((item) =>
@@ -155,6 +154,18 @@ describe('VersionsService Logic', () => {
         state: DevState.TODO,
       }),
     );
+  });
+
+  it('rejects creating a public backlog item directly in a later state', async () => {
+    await expect(
+      service.createItem({
+        type: ChangeType.FEAT,
+        description: 'Backlog item cannot start active',
+        state: DevState.IN_PROGRESS,
+        branch: 'feature/started',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(itemsRepoMock.save).not.toHaveBeenCalled();
   });
 
   it('rejects suggestion priority for new public items', async () => {
@@ -203,16 +214,22 @@ describe('VersionsService Logic', () => {
         status: VersionStatus.EN_DESARROLLO,
       }),
     );
-    await expect(
-      service.createItem(
-        {
-          type: ChangeType.FEAT,
-          description: 'In progress without branch',
-          state: DevState.IN_PROGRESS,
-        },
-        'dev-version',
-      ),
-    ).rejects.toThrow(BadRequestException);
+    for (const state of [
+      DevState.IN_PROGRESS,
+      DevState.IN_REVIEW,
+      DevState.DONE,
+    ]) {
+      await expect(
+        service.createItem(
+          {
+            type: ChangeType.FEAT,
+            description: `${state} without branch`,
+            state,
+          },
+          'dev-version',
+        ),
+      ).rejects.toThrow(BadRequestException);
+    }
     expect(itemsRepoMock.save).not.toHaveBeenCalled();
   });
 
@@ -467,7 +484,7 @@ describe('VersionsService Logic', () => {
     );
   });
 
-  it('maps internal board states and filters the internal audience', async () => {
+  it('maps internal board filters and filters the internal audience', async () => {
     itemsRepoMock.find.mockResolvedValue([]);
     const filters: InternalVersionItemsQueryDto = {
       state: InternalItemBoardState.IN_PROGRESS,
@@ -480,7 +497,7 @@ describe('VersionsService Logic', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           audience: Audience.INTERNAL,
-          state: expect.objectContaining({ _type: 'in' }),
+          state: DevState.IN_PROGRESS,
           internalArea: InternalArea.WIKI,
         }),
         relations: ['version', 'backUser', 'frontUser'],
@@ -501,20 +518,270 @@ describe('VersionsService Logic', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('should reset state to TODO when unassigning version', async () => {
-    const item = Object.assign(new VersionItem(), {
-      id: 'i1',
-      version: Object.assign(new Version(), { id: 'v1' }),
-      state: DevState.IN_PROGRESS,
+  it('allows every public state transition, including direct jumps and reversals', async () => {
+    const development = Object.assign(new Version(), {
+      id: 'dev-version',
+      status: VersionStatus.EN_DESARROLLO,
     });
-    itemsRepoMock.findOne.mockResolvedValue(item);
     itemsRepoMock.save.mockImplementation(async (item) =>
       Object.assign(new VersionItem(), item),
     );
 
-    const result = await service.updateItem('i1', { version: null });
+    for (const from of Object.values(DevState)) {
+      for (const to of Object.values(DevState)) {
+        const item = Object.assign(new VersionItem(), {
+          id: `${from}-${to}`,
+          audience: Audience.PUBLIC,
+          state: from,
+          branch: 'feature/public-transition',
+          version: development,
+        });
+        itemsRepoMock.findOne.mockResolvedValue(item);
+
+        const result = await service.updateItem(item.id, { state: to });
+
+        expect(result.state).toBe(to);
+      }
+    }
+    expect(itemsRepoMock.save).toHaveBeenCalledTimes(16);
+  });
+
+  it('requires a valid branch for each active public destination and accepts branch and state together', async () => {
+    const development = Object.assign(new Version(), {
+      id: 'dev-version',
+      status: VersionStatus.EN_DESARROLLO,
+    });
+    for (const state of [
+      DevState.IN_PROGRESS,
+      DevState.IN_REVIEW,
+      DevState.DONE,
+    ]) {
+      const item = Object.assign(new VersionItem(), {
+        id: `missing-branch-${state}`,
+        audience: Audience.PUBLIC,
+        state: DevState.TODO,
+        branch: 'feature/valid-branch',
+        version: development,
+      });
+      itemsRepoMock.findOne.mockResolvedValue(item);
+      await expect(
+        service.updateItem(item.id, { state, branch: null }),
+      ).rejects.toThrow(BadRequestException);
+    }
+
+    const item = Object.assign(new VersionItem(), {
+      id: 'combined-update',
+      audience: Audience.PUBLIC,
+      state: DevState.TODO,
+      branch: null,
+      version: development,
+    });
+    itemsRepoMock.findOne.mockResolvedValue(item);
+    itemsRepoMock.save.mockImplementation(async (saved) =>
+      Object.assign(new VersionItem(), saved),
+    );
+
+    const result = await service.updateItem(item.id, {
+      state: DevState.IN_REVIEW,
+      branch: 'feature/review-ready',
+    });
+
+    expect(result.state).toBe(DevState.IN_REVIEW);
+    expect(result.branch).toBe('feature/review-ready');
+  });
+
+  it('rejects invalid supplied branches for public and internal items', async () => {
+    await expect(
+      service.createItem({
+        type: ChangeType.FEAT,
+        description: 'Bad public branch',
+        branch: 'feature/../invalid',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.createInternalItem({
+        type: ChangeType.DOCS,
+        description: 'Bad internal branch',
+        branch: 'feature with spaces',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(itemsRepoMock.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects removing a required public branch and invalid state when returning to backlog', async () => {
+    const version = Object.assign(new Version(), {
+      id: 'dev-version',
+      status: VersionStatus.EN_DESARROLLO,
+    });
+    const item = Object.assign(new VersionItem(), {
+      id: 'active-item',
+      audience: Audience.PUBLIC,
+      state: DevState.IN_PROGRESS,
+      branch: 'feature/required',
+      version,
+    });
+    itemsRepoMock.findOne.mockResolvedValue(item);
+
+    await expect(service.updateItem(item.id, { branch: null })).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(
+      service.updateItem(item.id, {
+        version: null,
+        state: DevState.IN_PROGRESS,
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(itemsRepoMock.save).not.toHaveBeenCalled();
+  });
+
+  it('assigns a backlog public item while changing state in the same update', async () => {
+    const version = Object.assign(new Version(), {
+      id: 'dev-version',
+      status: VersionStatus.EN_DESARROLLO,
+    });
+    const item = Object.assign(new VersionItem(), {
+      id: 'backlog-item',
+      audience: Audience.PUBLIC,
+      state: DevState.TODO,
+      branch: null,
+      version: null,
+    });
+    itemsRepoMock.findOne.mockResolvedValue(item);
+    versionsRepoMock.findOne.mockResolvedValue(version);
+    itemsRepoMock.save.mockImplementation(async (saved) =>
+      Object.assign(new VersionItem(), saved),
+    );
+
+    const result = await service.updateItem(item.id, {
+      version: version.id,
+      state: DevState.IN_PROGRESS,
+      branch: 'feature/started',
+    });
+
+    expect(result.version).toBe(version);
+    expect(result.state).toBe(DevState.IN_PROGRESS);
+    expect(result.branch).toBe('feature/started');
+  });
+
+  it('allows every internal state transition without a version or branch', async () => {
+    const states = [DevState.TODO, DevState.IN_PROGRESS, DevState.DONE];
+    itemsRepoMock.save.mockImplementation(async (item) =>
+      Object.assign(new VersionItem(), item),
+    );
+
+    for (const from of states) {
+      for (const to of states) {
+        const item = Object.assign(new VersionItem(), {
+          id: `internal-${from}-${to}`,
+          audience: Audience.INTERNAL,
+          state: from,
+          branch: null,
+          version: null,
+        });
+        itemsRepoMock.findOne.mockResolvedValue(item);
+
+        const result = await service.updateInternalItem(item.id, {
+          state: to,
+        });
+
+        expect(result.state).toBe(to);
+        expect(result.version).toBeNull();
+        expect(result.branch).toBeNull();
+      }
+    }
+    expect(itemsRepoMock.save).toHaveBeenCalledTimes(9);
+  });
+
+  it('does not project legacy in_review rows into the internal in-progress filter', async () => {
+    itemsRepoMock.find.mockResolvedValue([]);
+
+    await service.listInternalItems({
+      state: InternalItemBoardState.IN_PROGRESS,
+    });
+
+    expect(itemsRepoMock.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          audience: Audience.INTERNAL,
+          state: DevState.IN_PROGRESS,
+        }),
+      }),
+    );
+  });
+
+  it('allows internal items associated with a published version to evolve or move without reset', async () => {
+    const published = Object.assign(new Version(), {
+      id: 'published-version',
+      status: VersionStatus.EN_PRODUCCION,
+    });
+    const item = Object.assign(new VersionItem(), {
+      id: 'internal-published-item',
+      audience: Audience.INTERNAL,
+      state: DevState.IN_PROGRESS,
+      branch: null,
+      version: published,
+    });
+    itemsRepoMock.findOne.mockResolvedValue(item);
+    itemsRepoMock.save.mockImplementation(async (saved) =>
+      Object.assign(new VersionItem(), saved),
+    );
+
+    const completed = await service.updateInternalItem(item.id, {
+      state: DevState.DONE,
+    });
+    expect(completed.version).toBe(published);
+    expect(completed.state).toBe(DevState.DONE);
+
+    const detached = await service.updateInternalItem(item.id, {
+      versionId: null,
+      state: DevState.TODO,
+    });
+    expect(detached.version).toBeNull();
+    expect(detached.state).toBe(DevState.TODO);
+  });
+
+  it('should reset state to TODO when unassigning version', async () => {
+    itemsRepoMock.save.mockImplementation(async (item) =>
+      Object.assign(new VersionItem(), item),
+    );
+
+    for (const state of Object.values(DevState)) {
+      const item = Object.assign(new VersionItem(), {
+        id: `back-to-backlog-${state}`,
+        version: Object.assign(new Version(), { id: 'v1' }),
+        state,
+        branch: 'feature/preserved',
+      });
+      itemsRepoMock.findOne.mockResolvedValue(item);
+
+      const result = await service.updateItem(item.id, { version: null });
+
+      expect(result.id).toBe(item.id);
+      expect(result.version).toBeNull();
+      expect(result.state).toBe(DevState.TODO);
+      expect(result.branch).toBe('feature/preserved');
+    }
+  });
+
+  it('accepts an explicit todo state when returning to the public backlog', async () => {
+    const item = Object.assign(new VersionItem(), {
+      id: 'todo-backlog-item',
+      state: DevState.DONE,
+      branch: 'feature/preserved',
+      version: Object.assign(new Version(), { id: 'v1' }),
+    });
+    itemsRepoMock.findOne.mockResolvedValue(item);
+    itemsRepoMock.save.mockImplementation(async (saved) =>
+      Object.assign(new VersionItem(), saved),
+    );
+
+    const result = await service.updateItem(item.id, {
+      version: null,
+      state: DevState.TODO,
+    });
 
     expect(result.version).toBeNull();
     expect(result.state).toBe(DevState.TODO);
+    expect(result.branch).toBe('feature/preserved');
   });
 });
