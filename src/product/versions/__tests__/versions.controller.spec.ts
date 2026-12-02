@@ -19,8 +19,11 @@ type VersionsControllerService = Pick<
   | 'create'
   | 'listIndependentItems'
   | 'listCurrentVersionItems'
+  | 'listInternalItems'
   | 'createItem'
+  | 'createInternalItem'
   | 'updateItem'
+  | 'updateInternalItem'
   | 'removeItem'
   | 'findPublic'
   | 'findDevStatus'
@@ -43,8 +46,11 @@ describe('VersionsController', () => {
       create: jest.fn(),
       listIndependentItems: jest.fn(),
       listCurrentVersionItems: jest.fn(),
+      listInternalItems: jest.fn(),
       createItem: jest.fn(),
+      createInternalItem: jest.fn(),
       updateItem: jest.fn(),
+      updateInternalItem: jest.fn(),
       removeItem: jest.fn(),
       findPublic: jest.fn(),
       findDevStatus: jest.fn(),
@@ -80,8 +86,11 @@ describe('VersionsController', () => {
       ['create', 'POST', '/'],
       ['listIndependentItems', 'GET', 'items'],
       ['listCurrentVersionItems', 'GET', 'current/items'],
+      ['listInternalItems', 'GET', 'internal/items'],
       ['createIndependentItem', 'POST', 'items'],
+      ['createInternalItem', 'POST', 'internal/items'],
       ['updateIndependentItem', 'PATCH', 'items/:itemId'],
+      ['updateInternalItem', 'PATCH', 'internal/items/:itemId'],
       ['removeIndependentItem', 'DELETE', 'items/:itemId'],
       ['findDevStatus', 'GET', 'dev'],
       ['findLatestDraft', 'GET', 'draft/latest'],

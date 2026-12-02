@@ -1,4 +1,11 @@
-import { IsEnum, IsOptional, IsString, Length } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+} from 'class-validator';
 import { InternalArea } from '../../audience/internal-area';
 import { ChangeType, Priority } from '../entities/version-item.entity';
 
@@ -16,10 +23,27 @@ export class CreateInternalVersionItemDto {
   scope?: string;
 
   @IsOptional()
-  @IsEnum(Priority)
+  @IsIn([Priority.HIGH, Priority.MEDIUM, Priority.LOW])
   priority?: Priority;
 
   @IsOptional()
   @IsEnum(InternalArea)
-  internalArea?: InternalArea;
+  internalArea?: InternalArea | null;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  branch?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  backUserId?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  frontUserId?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  versionId?: string | null;
 }

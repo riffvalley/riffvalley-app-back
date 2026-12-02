@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, IsNull, FindOptionsWhere } from 'typeorm';
+import { Repository, IsNull, FindOptionsWhere, In } from 'typeorm';
 import { VersionItem } from './entities/version-item.entity';
 import { User } from '../../identity/auth/entities/user.entity';
 import { CreateVersionDto } from './dto/create-version.dto';
@@ -14,8 +14,59 @@ import { UpdateVersionDto } from './dto/update-version.dto';
 import { CreateVersionItemDto } from './dto/create-version-item.dto';
 import { UpdateVersionItemDto } from './dto/update-version-item.dto';
 import { PublicVersion } from './dto/public-version.dto';
-import { DevState } from './entities/version-item.entity';
+import { DevState, Priority } from './entities/version-item.entity';
 import { Audience } from '../audience/audience';
+import { InternalArea, isInternalArea } from '../audience/internal-area';
+import { CreateInternalVersionItemDto } from './dto/create-internal-version-item.dto';
+import { UpdateInternalVersionItemDto } from './dto/update-internal-version-item.dto';
+import {
+  InternalItemBoardState,
+  InternalVersionItemsQueryDto,
+} from './dto/internal-version-items-query.dto';
+
+const allowedNewItemPriorities = [
+  Priority.HIGH,
+  Priority.MEDIUM,
+  Priority.LOW,
+] as const;
+const allowedNewItemPrioritySet = new Set<Priority>(allowedNewItemPriorities);
+
+function assertNewPriority(priority: Priority | undefined): void {
+  if (priority !== undefined && !allowedNewItemPrioritySet.has(priority)) {
+    throw new BadRequestException(
+      'New items require high, medium, or low priority.',
+    );
+  }
+}
+
+function assertUpdatedPriority(
+  currentPriority: Priority,
+  nextPriority: Priority | undefined,
+): void {
+  if (
+    nextPriority !== undefined &&
+    !allowedNewItemPrioritySet.has(nextPriority) &&
+    !(
+      nextPriority === Priority.SUGGESTION &&
+      currentPriority === Priority.SUGGESTION
+    )
+  ) {
+    throw new BadRequestException(
+      'Priority suggestion can only be preserved on historical items.',
+    );
+  }
+}
+
+function assertPublicBranchForState(
+  state: DevState,
+  branch: string | null | undefined,
+): void {
+  if (state !== DevState.TODO && !branch?.trim()) {
+    throw new BadRequestException(
+      'A Git branch is required for public items outside todo.',
+    );
+  }
+}
 
 @Injectable()
 export class VersionsService {
@@ -46,17 +97,20 @@ export class VersionsService {
       link: dto.link,
       isActive: dto.isActive ?? false,
       publishedAt: dto.publishedAt ? new Date(dto.publishedAt) : undefined,
-      items: dto.items?.map((i) =>
-        this.itemsRepo.create({
+      items: dto.items?.map((i) => {
+        assertNewPriority(i.priority);
+        const state = i.state ?? DevState.TODO;
+        assertPublicBranchForState(state, i.branch);
+        return this.itemsRepo.create({
           audience: Audience.PUBLIC,
           type: i.type,
           description: i.description,
           scope: i.scope,
           priority: i.priority,
-          state: i.state ?? DevState.TODO,
-          branch: i.branch, // 👈 NUEVO: recoger branch del DTO
-        }),
-      ),
+          state,
+          branch: i.branch ?? null,
+        });
+      }),
       status: VersionStatus.EN_DESARROLLO, // Default to development
     });
     return this.versionsRepo.save(entity);
@@ -128,7 +182,13 @@ export class VersionsService {
   async listItems(versionId: string): Promise<VersionItem[]> {
     const version = await this.findOne(versionId); // valida que exista
     // Si 'items' es eager, ya viene cargado. Por si quitas eager, hacemos query explícita:
-    return this.itemsRepo.find({ where: { version: { id: version.id } } });
+    return this.itemsRepo.find({
+      where: {
+        version: { id: version.id },
+        audience: Audience.PUBLIC,
+      },
+      loadEagerRelations: false,
+    });
   }
 
   async listCurrentVersionItems(): Promise<VersionItem[]> {
@@ -137,15 +197,39 @@ export class VersionsService {
     });
     if (!version) return [];
     return this.itemsRepo.find({
-      where: { version: { id: version.id } },
+      where: { version: { id: version.id }, audience: Audience.PUBLIC },
       order: { state: 'ASC' },
+      loadEagerRelations: false,
     });
   }
 
   async listIndependentItems(): Promise<VersionItem[]> {
     return this.itemsRepo.find({
-      where: { version: IsNull() },
+      where: { version: IsNull(), audience: Audience.PUBLIC },
       order: { id: 'DESC' }, // O por fecha de creación si existiera
+      loadEagerRelations: false,
+    });
+  }
+
+  async listInternalItems(
+    filters: InternalVersionItemsQueryDto,
+  ): Promise<VersionItem[]> {
+    const where: FindOptionsWhere<VersionItem> = {
+      audience: Audience.INTERNAL,
+    };
+    if (filters.internalArea) where.internalArea = filters.internalArea;
+    if (filters.state === InternalItemBoardState.PENDING) {
+      where.state = DevState.TODO;
+    } else if (filters.state === InternalItemBoardState.IN_PROGRESS) {
+      where.state = In([DevState.IN_PROGRESS, DevState.IN_REVIEW]);
+    } else if (filters.state === InternalItemBoardState.COMPLETED) {
+      where.state = DevState.DONE;
+    }
+    return this.itemsRepo.find({
+      where,
+      relations: ['version', 'backUser', 'frontUser'],
+      order: { id: 'DESC' },
+      loadEagerRelations: false,
     });
   }
 
@@ -153,13 +237,16 @@ export class VersionsService {
     dto: CreateVersionItemDto,
     versionId?: string,
   ): Promise<VersionItem> {
+    assertNewPriority(dto.priority);
     let version: Version | null = null;
     if (versionId) {
       version = await this.findOne(versionId);
+      this.assertPublicVersionWritable(version);
     }
 
     // 1. Si no esta en una version la tarea esta en estado de TODO
     const state = version ? (dto.state ?? DevState.TODO) : DevState.TODO;
+    assertPublicBranchForState(state, dto.branch);
 
     const item = this.itemsRepo.create({
       audience: Audience.PUBLIC,
@@ -168,10 +255,34 @@ export class VersionsService {
       scope: dto.scope,
       priority: dto.priority,
       state,
-      branch: dto.branch,
+      branch: dto.branch ?? null,
       version,
       backUser: dto.backUserId ? { id: dto.backUserId } : undefined,
       frontUser: dto.frontUserId ? { id: dto.frontUserId } : undefined,
+    });
+    return this.itemsRepo.save(item);
+  }
+
+  async createInternalItem(
+    dto: CreateInternalVersionItemDto,
+  ): Promise<VersionItem> {
+    assertNewPriority(dto.priority);
+    if (dto.internalArea !== undefined && dto.internalArea !== null) {
+      this.assertInternalArea(dto.internalArea);
+    }
+    const version = dto.versionId ? await this.findOne(dto.versionId) : null;
+    const item = this.itemsRepo.create({
+      audience: Audience.INTERNAL,
+      type: dto.type,
+      description: dto.description,
+      scope: dto.scope,
+      priority: dto.priority ?? Priority.MEDIUM,
+      state: DevState.TODO,
+      branch: dto.branch ?? null,
+      internalArea: dto.internalArea ?? null,
+      version,
+      backUser: dto.backUserId ? { id: dto.backUserId } : null,
+      frontUser: dto.frontUserId ? { id: dto.frontUserId } : null,
     });
     return this.itemsRepo.save(item);
   }
@@ -182,7 +293,10 @@ export class VersionsService {
     versionId?: string,
   ): Promise<VersionItem> {
     // Si se pasa versionId, aseguramos que el item pertenece a esa versión
-    const whereCondition: FindOptionsWhere<VersionItem> = { id: itemId };
+    const whereCondition: FindOptionsWhere<VersionItem> = {
+      id: itemId,
+      audience: Audience.PUBLIC,
+    };
     if (versionId) {
       whereCondition.version = { id: versionId };
     }
@@ -202,10 +316,14 @@ export class VersionsService {
       }
     }
 
+    this.assertPublicVersionWritable(item.version);
+    assertUpdatedPriority(item.priority, dto.priority);
+
     if (dto.type !== undefined) item.type = dto.type;
     if (dto.description !== undefined) item.description = dto.description;
     if (dto.scope !== undefined) item.scope = dto.scope;
     if (dto.priority !== undefined) item.priority = dto.priority;
+    if (dto.branch !== undefined) item.branch = dto.branch;
 
     // Handle user assignments
     if (dto.backUserId !== undefined) {
@@ -227,6 +345,7 @@ export class VersionsService {
         item.version = null;
       } else {
         newVersion = await this.findOne(dto.version);
+        this.assertPublicVersionWritable(newVersion);
         item.version = newVersion;
       }
     }
@@ -254,17 +373,64 @@ export class VersionsService {
       item.state = DevState.TODO;
     }
 
+    assertPublicBranchForState(item.state, item.branch);
+
+    return this.itemsRepo.save(item);
+  }
+
+  async updateInternalItem(
+    itemId: string,
+    dto: UpdateInternalVersionItemDto,
+  ): Promise<VersionItem> {
+    const item = await this.itemsRepo.findOne({
+      where: { id: itemId, audience: Audience.INTERNAL },
+      relations: ['version'],
+      loadEagerRelations: false,
+    });
+    if (!item) throw new NotFoundException(`Internal item ${itemId} not found`);
+
+    assertUpdatedPriority(item.priority, dto.priority);
+    if (dto.internalArea !== undefined && dto.internalArea !== null) {
+      this.assertInternalArea(dto.internalArea);
+    }
+    if (dto.type !== undefined) item.type = dto.type;
+    if (dto.description !== undefined) item.description = dto.description;
+    if (dto.scope !== undefined) item.scope = dto.scope;
+    if (dto.priority !== undefined) item.priority = dto.priority;
+    if (dto.internalArea !== undefined) {
+      item.internalArea = dto.internalArea;
+    }
+    if (dto.branch !== undefined) item.branch = dto.branch;
+    if (dto.backUserId !== undefined) {
+      item.backUser = dto.backUserId
+        ? Object.assign(new User(), { id: dto.backUserId })
+        : null;
+    }
+    if (dto.frontUserId !== undefined) {
+      item.frontUser = dto.frontUserId
+        ? Object.assign(new User(), { id: dto.frontUserId })
+        : null;
+    }
+    if (dto.versionId !== undefined) {
+      item.version = dto.versionId ? await this.findOne(dto.versionId) : null;
+    }
+
     return this.itemsRepo.save(item);
   }
 
   async removeItem(itemId: string, versionId?: string): Promise<void> {
-    const whereCondition: FindOptionsWhere<VersionItem> = { id: itemId };
+    const whereCondition: FindOptionsWhere<VersionItem> = {
+      id: itemId,
+      audience: Audience.PUBLIC,
+    };
     if (versionId) {
       whereCondition.version = { id: versionId };
     }
 
     const item = await this.itemsRepo.findOne({
       where: whereCondition,
+      relations: ['version'],
+      loadEagerRelations: false,
     });
 
     if (!item) {
@@ -276,6 +442,7 @@ export class VersionsService {
         throw new NotFoundException(`Item ${itemId} not found`);
       }
     }
+    this.assertPublicVersionWritable(item.version);
     await this.itemsRepo.remove(item);
   }
 
@@ -311,15 +478,37 @@ export class VersionsService {
     });
 
     const backlog = await this.itemsRepo.find({
-      where: { version: IsNull() },
+      where: { version: IsNull(), audience: Audience.PUBLIC },
       relations: ['backUser', 'frontUser'],
       order: { id: 'DESC' },
+      loadEagerRelations: false,
     });
 
     return {
-      version: devVersion,
+      version: devVersion
+        ? {
+            ...devVersion,
+            items: devVersion.items.filter(
+              (item) => item.audience === Audience.PUBLIC,
+            ),
+          }
+        : null,
       backlog,
     };
+  }
+
+  private assertPublicVersionWritable(version: Version | null): void {
+    if (version?.status === VersionStatus.EN_PRODUCCION) {
+      throw new BadRequestException(
+        'Public items in a production version cannot be changed.',
+      );
+    }
+  }
+
+  private assertInternalArea(area: InternalArea): void {
+    if (!isInternalArea(area)) {
+      throw new BadRequestException('Unknown internal area.');
+    }
   }
 
   async findLatestDraft(): Promise<Version | null> {

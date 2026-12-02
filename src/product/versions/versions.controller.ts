@@ -14,6 +14,9 @@ import { CreateVersionDto } from './dto/create-version.dto';
 import { UpdateVersionDto } from './dto/update-version.dto';
 import { CreateVersionItemDto } from './dto/create-version-item.dto';
 import { UpdateVersionItemDto } from './dto/update-version-item.dto';
+import { CreateInternalVersionItemDto } from './dto/create-internal-version-item.dto';
+import { UpdateInternalVersionItemDto } from './dto/update-internal-version-item.dto';
+import { InternalVersionItemsQueryDto } from './dto/internal-version-items-query.dto';
 import { Auth } from 'src/identity/auth/decorators/auth.decorator';
 import { ValidRoles } from 'src/identity/auth/interfaces/valid-roles';
 
@@ -40,6 +43,27 @@ export class VersionsController {
   @Auth(ValidRoles.superadmin)
   listCurrentVersionItems() {
     return this.versionsService.listCurrentVersionItems();
+  }
+
+  @Get('internal/items')
+  @Auth(ValidRoles.superadmin)
+  listInternalItems(@Query() filters: InternalVersionItemsQueryDto) {
+    return this.versionsService.listInternalItems(filters);
+  }
+
+  @Post('internal/items')
+  @Auth(ValidRoles.superadmin)
+  createInternalItem(@Body() dto: CreateInternalVersionItemDto) {
+    return this.versionsService.createInternalItem(dto);
+  }
+
+  @Patch('internal/items/:itemId')
+  @Auth(ValidRoles.superadmin)
+  updateInternalItem(
+    @Param('itemId') itemId: string,
+    @Body() dto: UpdateInternalVersionItemDto,
+  ) {
+    return this.versionsService.updateInternalItem(itemId, dto);
   }
 
   @Post('items')

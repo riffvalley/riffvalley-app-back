@@ -1,11 +1,4 @@
-import {
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Length,
-} from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import {
   ChangeType,
   DevState,
@@ -32,9 +25,10 @@ export class CreateVersionItemDto {
   @IsEnum(DevState)
   state?: DevState;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  branch: string;
+  @Length(1, 200)
+  branch?: string | null;
 
   @IsOptional()
   @IsUUID()

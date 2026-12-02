@@ -76,8 +76,8 @@ export class VersionItem {
   @Column({ type: 'enum', enum: Priority, default: Priority.MEDIUM })
   priority: Priority;
 
-  @Column({ type: 'varchar', length: 200, nullable: false })
-  branch: string;
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  branch: string | null;
 
   @Index()
   @Column({ type: 'enum', enum: DevState, default: DevState.TODO })
@@ -87,7 +87,7 @@ export class VersionItem {
     onDelete: 'CASCADE',
     nullable: true,
   })
-  version: Version;
+  version: Version | null;
 
   @ManyToOne(() => User, { nullable: true, eager: false, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'backUserId' })
