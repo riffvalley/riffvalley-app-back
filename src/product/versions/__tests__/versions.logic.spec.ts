@@ -437,10 +437,13 @@ describe('VersionsService Logic', () => {
 
     const result = await service.updateItem('legacy-suggestion', {
       description: 'Edit legacy item without rewriting priority',
-      priority: Priority.SUGGESTION,
+      priority: Priority.LOW,
     });
 
-    expect(result.priority).toBe(Priority.SUGGESTION);
+    expect(result.priority).toBe(Priority.LOW);
+    expect(itemsRepoMock.save).toHaveBeenCalledWith(
+      expect.objectContaining({ priority: Priority.SUGGESTION }),
+    );
     expect(result.description).toBe(
       'Edit legacy item without rewriting priority',
     );
@@ -464,11 +467,25 @@ describe('VersionsService Logic', () => {
   });
 
   it('should list independent items', async () => {
+    const legacyItem = Object.assign(new VersionItem(), {
+      id: 'i1',
+      version: null,
+      priority: Priority.SUGGESTION,
+    });
     itemsRepoMock.find.mockResolvedValue([
-      Object.assign(new VersionItem(), { id: 'i1', version: null }),
+      legacyItem,
+      Object.assign(new VersionItem(), {
+        id: 'i2',
+        version: null,
+        priority: Priority.MEDIUM,
+      }),
     ]);
     const result = await service.listIndependentItems();
-    expect(result).toHaveLength(1);
+    expect(result.map((item) => item.priority)).toEqual([
+      Priority.LOW,
+      Priority.MEDIUM,
+    ]);
+    expect(legacyItem.priority).toBe(Priority.SUGGESTION);
     expect(itemsRepoMock.find).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

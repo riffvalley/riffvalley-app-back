@@ -1,4 +1,11 @@
-import { IsEnum, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+} from 'class-validator';
 import {
   ChangeType,
   DevState,
@@ -18,7 +25,7 @@ export class CreateVersionItemDto {
   scope?: string;
 
   @IsOptional()
-  @IsEnum(Priority)
+  @IsIn([Priority.HIGH, Priority.MEDIUM, Priority.LOW])
   priority?: Priority = Priority.MEDIUM;
 
   @IsOptional()

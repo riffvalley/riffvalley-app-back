@@ -71,10 +71,28 @@ describe('VersionsService', () => {
     const versions: Version[] = [];
     versionsRepository.find.mockResolvedValue(versions);
 
-    await expect(service.findAll()).resolves.toBe(versions);
+    await expect(service.findAll()).resolves.toEqual([]);
     expect(versionsRepository.find).toHaveBeenCalledWith({
       order: { releaseDate: 'DESC', createdAt: 'DESC' },
     });
+  });
+
+  it('projects historical suggestion priority as low without changing the loaded item', async () => {
+    const historicalItem = Object.assign(new VersionItem(), {
+      id: 'legacy-item',
+      priority: Priority.SUGGESTION,
+    });
+    versionsRepository.findOne.mockResolvedValue(
+      Object.assign(new Version(), {
+        id: 'version-1',
+        items: [historicalItem],
+      }),
+    );
+
+    const version = await service.findOne('version-1');
+
+    expect(version.items[0]?.priority).toBe(Priority.LOW);
+    expect(historicalItem.priority).toBe(Priority.SUGGESTION);
   });
 
   it('returns only active production versions and projects public item fields', async () => {
@@ -229,6 +247,7 @@ describe('VersionsService', () => {
       status: VersionStatus.EN_DESARROLLO,
     };
     versionsRepository.findOne.mockResolvedValue(version);
+    versionsRepository.save.mockResolvedValue(version);
 
     await service.update('v1', { publishedAt: '2026-10-22T12:30:00.000Z' });
 
@@ -256,7 +275,13 @@ describe('VersionsService', () => {
 
     await expect(
       service.update('v-public-ready', { status: VersionStatus.EN_PRODUCCION }),
-    ).resolves.toBe(version);
+    ).resolves.toEqual(
+      expect.objectContaining({
+        id: version.id,
+        status: VersionStatus.EN_PRODUCCION,
+        items: version.items,
+      }),
+    );
     expect(version.status).toBe(VersionStatus.EN_PRODUCCION);
     expect(versionsRepository.save).toHaveBeenCalledWith(version);
   });

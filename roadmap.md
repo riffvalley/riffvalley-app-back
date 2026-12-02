@@ -14,6 +14,8 @@ Roadmap de reorganización progresiva del backend de Riff Valley para mejorar la
 
 ## Protocolo para las siguientes subtareas VER
 
+- Usar exclusivamente el checkout persistente `/home/tottibero/workspaces/riffvalley/riffvalley-app-back-ver-b01a` y la rama `feat/ver-versions-management`, asociada al PR #224 hacia `main`. No crear ramas por subtarea, clones ni worktrees; conservar el mismo PR y no integrar a `main` hasta cerrar el bloque backend y recibir autorización explícita.
+- No crear commits ni hacer push hasta que el usuario acepte la subtarea revisada. Tras cada aceptación, publicar únicamente en la rama VER existente y mantener el PR #224.
 - Durante cada subtarea, ejecutar pruebas focalizadas, typecheck y lint de solo lectura sobre los archivos modificados.
 - Usar PostgreSQL temporal solo cuando el cambio requiera verificar persistencia, relaciones, constraints o atomicidad.
 - Ejecutar la verificación completa una vez al finalizar cada bloque VER; no repetirla al cerrar una subtarea ya verificada si no hubo cambios funcionales.
@@ -36,6 +38,7 @@ Roadmap de reorganización progresiva del backend de Riff Valley para mejorar la
 - [VER-B01b — Permisos del flujo interno](roadmap/versions/VER-B01b.md) — COMPLETADA Y CERRADA por aceptación explícita el 2026-12-01; añade consultas propias internas para `riffvalley`/`superadmin` y gestión global interna exclusiva de `superadmin`. Checkout persistente backend: `/home/tottibero/workspaces/riffvalley/riffvalley-app-back-ver-b01a`.
 - [VER-B03a — Backlog y contratos de ítems](roadmap/versions/VER-B03a.md) — COMPLETADA Y CERRADA por aceptación del usuario el 2026-12-02; añade contratos administrativos aislados por audiencia y nulabilidad definitiva de branch. Protección de ítems públicos publicados adelantada para B03c; VER-B03 permanece abierto.
 - [VER-B03b — Transiciones y reglas por audiencia](roadmap/versions/VER-B03b.md) — COMPLETADA Y CERRADA por aceptación explícita del usuario el 2026-12-02; implementa las matrices públicas e internas, validación de branch y movimientos de Backlog. B03c y B03d siguen pendientes.
+- [VER-B03c — Prioridad histórica y protección de publicación](roadmap/versions/VER-B03c.md) — COMPLETADA Y CERRADA por aceptación del usuario el 2026-12-02; proyecta `suggestion` como `low` sin reescribir datos, rechaza esa prioridad en altas y reutiliza las protecciones existentes de publicación. B03d sigue pendiente y no iniciada.
 - [VER-B02a — Modelo de audiencia pública e interna](roadmap/versions/VER-B02a.md) — completada y cerrada por aceptación explícita del usuario el 2026-12-01; sin persistencia hasta B02c.
 - [VER-B02b — Catálogo de categorías internas](roadmap/versions/VER-B02b.md) — completada y cerrada por aceptación explícita del usuario el 2026-12-01; catálogo separado del público.
 - [VER-B02c — Migración definitiva del modelo de audiencia](roadmap/versions/VER-B02c.md) — completada y cerrada por aceptación explícita del usuario el 2026-12-01; esquema definitivo, sin fallback ni defaults.

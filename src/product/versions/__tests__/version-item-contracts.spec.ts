@@ -47,6 +47,16 @@ describe('VersionItem administrative contracts', () => {
     expect(errors).toHaveLength(0);
   });
 
+  it('rejects suggestion priority for newly created public items', async () => {
+    const errors = await validatePayload(CreateVersionItemDto, {
+      type: 'feat',
+      description: 'New items cannot use the historical priority',
+      priority: Priority.SUGGESTION,
+    });
+
+    expect(errors.map((error) => error.property)).toContain('priority');
+  });
+
   it('rejects audience and internal area in public item create and update payloads', async () => {
     const createErrors = await validatePayload(CreateVersionItemDto, {
       type: 'feat',
