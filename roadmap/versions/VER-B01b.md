@@ -1,9 +1,11 @@
 # VER-B01b — Permisos del flujo interno
 
-**Estado:** COMPLETADA Y CERRADA por aceptación explícita del usuario el 2026-12-01; commit focalizado y CI remoto pendientes de completar en el cierre de esta fase.
+**Estado:** COMPLETADA Y CERRADA por aceptación explícita del usuario el 2026-12-01.
 **Checkout backend:** `/home/tottibero/workspaces/riffvalley/riffvalley-app-back-ver-b01a`.
 **Rama/base/upstream:** `feat/ver-versions-management` / `main` / `origin/feat/ver-versions-management`.
 **Fuente funcional:** VER-00 D-01–D-20 del repositorio frontend. VER-B02a–e y el bloque B02 quedaron aceptados y cerrados en `300ffdfc0c11fb1f494e77603447c61928a29209`; CI `Backend quality` pasó.
+**Commit/push:** `caf032399e1a8066d6136a802149d35b73ff02b5` — `fix(suggestions): secure internal report reads`; publicado en `origin/feat/ver-versions-management` el 2026-12-01.
+**CI remoto:** `Backend quality` pasó en el run [46764409688](https://github.com/riffvalley/riffvalley-app-back/actions/runs/46764409688). PR de seguimiento: [#224](https://github.com/riffvalley/riffvalley-app-back/pull/224), abierto hacia `main`, sin merge.
 
 ## Resultado
 
@@ -76,7 +78,7 @@ Documentación de seguimiento: `roadmap.md` y este registro.
 ## Pendiente y dependencias
 
 - **VER-B01b y VER-B01:** la auditoría del diff no encontró defectos bloqueantes. La creación interna existente se limita al mínimo `riffvalley` (incluye `superadmin`); las lecturas propias derivan identidad de sesión y fijan autor/audiencia en filas y contadores; gestión global y por ID permanecen exclusivas de `superadmin`. La audiencia es obligatoria en servidor, los parámetros no permitidos se rechazan, las listas usan proyección allowlist y las consultas públicas existentes conservan sus filtros y proyecciones. No se halló código innecesario o duplicado. La falta de paginación no bloquea el cierre; revisarla si el volumen o rendimiento reales lo justifican.
-- **Aceptación:** el usuario acepta VER-B01b y autoriza cerrar VER-B01 el 2026-12-01. El commit focalizado y la comprobación de CI remoto se registran al completar la publicación de B01b.
+- **Aceptación:** el usuario acepta VER-B01b y autoriza cerrar VER-B01 el 2026-12-01. El commit focalizado, push y CI remoto están registrados arriba.
 - **B04d:** los reportes internos propios deberán incluir el motivo de rechazo cuando corresponda y el estado derivado del ítem vinculado, mediante proyección segura con campos explícitos. No devolver entidades completas para resolverlo.
 - B03–B05 conservan CRUD de ítems, Kanban, asociación/estados derivados y publicación transaccional. B01b no los implementa.
 - Superadmin conserva el `findOne` existente, cuya entidad administrativa puede incluir su relación asociada; el endpoint no es accesible para roles inferiores. Las proyecciones nuevas de listas internas no cargan ni exponen esas relaciones.
