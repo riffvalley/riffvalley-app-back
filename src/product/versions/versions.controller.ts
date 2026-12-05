@@ -66,6 +66,12 @@ export class VersionsController {
     return this.versionsService.updateInternalItem(itemId, dto);
   }
 
+  @Delete('internal/items/:itemId')
+  @Auth(ValidRoles.superadmin)
+  removeInternalItem(@Param('itemId') itemId: string) {
+    return this.versionsService.removeInternalItem(itemId);
+  }
+
   @Post('items')
   @Auth(ValidRoles.superadmin)
   createIndependentItem(@Body() dto: CreateVersionItemDto) {

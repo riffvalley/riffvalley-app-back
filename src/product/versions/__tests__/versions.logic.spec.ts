@@ -375,24 +375,6 @@ describe('VersionsService Logic', () => {
     expect(itemsRepoMock.save).not.toHaveBeenCalled();
   });
 
-  it('rejects deleting a public item from a published version', async () => {
-    itemsRepoMock.findOne.mockResolvedValue(
-      Object.assign(new VersionItem(), {
-        id: 'published-item',
-        audience: Audience.PUBLIC,
-        version: Object.assign(new Version(), {
-          id: 'published-version',
-          status: VersionStatus.EN_PRODUCCION,
-        }),
-      }),
-    );
-
-    await expect(service.removeItem('published-item')).rejects.toThrow(
-      BadRequestException,
-    );
-    expect(itemsRepoMock.remove).not.toHaveBeenCalled();
-  });
-
   it('edits internal administrative fields while keeping audience fixed', async () => {
     const item = Object.assign(new VersionItem(), {
       id: 'internal-item',

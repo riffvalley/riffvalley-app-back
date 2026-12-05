@@ -8,6 +8,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, IsNull, FindOptionsWhere } from 'typeorm';
 import { VersionItem } from './entities/version-item.entity';
+import {
+  Suggestion,
+  SuggestionStatus,
+} from '../suggestions/entities/suggestion.entity';
 import { User } from '../../identity/auth/entities/user.entity';
 import { CreateVersionDto } from './dto/create-version.dto';
 import { UpdateVersionDto } from './dto/update-version.dto';
@@ -528,31 +532,55 @@ export class VersionsService {
   }
 
   async removeItem(itemId: string, versionId?: string): Promise<void> {
-    const whereCondition: FindOptionsWhere<VersionItem> = {
-      id: itemId,
-      audience: Audience.PUBLIC,
-    };
-    if (versionId) {
-      whereCondition.version = { id: versionId };
-    }
+    await this.removeItemByAudience(itemId, Audience.PUBLIC, versionId);
+  }
 
-    const item = await this.itemsRepo.findOne({
-      where: whereCondition,
-      relations: ['version'],
-      loadEagerRelations: false,
-    });
+  async removeInternalItem(itemId: string): Promise<void> {
+    await this.removeItemByAudience(itemId, Audience.INTERNAL);
+  }
 
-    if (!item) {
-      if (versionId) {
-        throw new NotFoundException(
-          `Item ${itemId} not found in version ${versionId}`,
-        );
-      } else {
+  private async removeItemByAudience(
+    itemId: string,
+    audience: Audience,
+    versionId?: string,
+  ): Promise<void> {
+    await this.itemsRepo.manager.transaction(async (manager) => {
+      const itemsRepo = manager.getRepository(VersionItem);
+      const suggestionsRepo = manager.getRepository(Suggestion);
+      const whereCondition: FindOptionsWhere<VersionItem> = {
+        id: itemId,
+        audience,
+      };
+      if (versionId) whereCondition.version = { id: versionId };
+
+      const item = await itemsRepo.findOne({
+        where: whereCondition,
+        relations: ['version'],
+        loadEagerRelations: false,
+      });
+
+      if (!item) {
+        if (versionId) {
+          throw new NotFoundException(
+            `Item ${itemId} not found in version ${versionId}`,
+          );
+        }
         throw new NotFoundException(`Item ${itemId} not found`);
       }
-    }
-    this.assertPublicVersionWritable(item.version);
-    await this.itemsRepo.remove(item);
+
+      if (audience === Audience.PUBLIC) {
+        this.assertPublicVersionWritable(item.version);
+      }
+
+      await suggestionsRepo.update(
+        { versionItemId: item.id },
+        {
+          versionItemId: null,
+          status: SuggestionStatus.IN_PROGRESS,
+        },
+      );
+      await itemsRepo.remove(item);
+    });
   }
 
   async setActive(id: string, active: boolean) {
