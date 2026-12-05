@@ -14,6 +14,9 @@ import { CreateVersionDto } from './dto/create-version.dto';
 import { UpdateVersionDto } from './dto/update-version.dto';
 import { CreateVersionItemDto } from './dto/create-version-item.dto';
 import { UpdateVersionItemDto } from './dto/update-version-item.dto';
+import { CreateInternalVersionItemDto } from './dto/create-internal-version-item.dto';
+import { UpdateInternalVersionItemDto } from './dto/update-internal-version-item.dto';
+import { InternalVersionItemsQueryDto } from './dto/internal-version-items-query.dto';
 import { Auth } from 'src/identity/auth/decorators/auth.decorator';
 import { ValidRoles } from 'src/identity/auth/interfaces/valid-roles';
 
@@ -31,13 +34,42 @@ export class VersionsController {
   // ---- Independent Items (Backlog) ----
   // Must be before :id routes to avoid conflict
   @Get('items')
+  @Auth(ValidRoles.superadmin)
   listIndependentItems() {
     return this.versionsService.listIndependentItems();
   }
 
   @Get('current/items')
+  @Auth(ValidRoles.superadmin)
   listCurrentVersionItems() {
     return this.versionsService.listCurrentVersionItems();
+  }
+
+  @Get('internal/items')
+  @Auth(ValidRoles.superadmin)
+  listInternalItems(@Query() filters: InternalVersionItemsQueryDto) {
+    return this.versionsService.listInternalItems(filters);
+  }
+
+  @Post('internal/items')
+  @Auth(ValidRoles.superadmin)
+  createInternalItem(@Body() dto: CreateInternalVersionItemDto) {
+    return this.versionsService.createInternalItem(dto);
+  }
+
+  @Patch('internal/items/:itemId')
+  @Auth(ValidRoles.superadmin)
+  updateInternalItem(
+    @Param('itemId') itemId: string,
+    @Body() dto: UpdateInternalVersionItemDto,
+  ) {
+    return this.versionsService.updateInternalItem(itemId, dto);
+  }
+
+  @Delete('internal/items/:itemId')
+  @Auth(ValidRoles.superadmin)
+  removeInternalItem(@Param('itemId') itemId: string) {
+    return this.versionsService.removeInternalItem(itemId);
   }
 
   @Post('items')
@@ -68,11 +100,13 @@ export class VersionsController {
   }
 
   @Get('dev')
+  @Auth(ValidRoles.superadmin)
   findDevStatus() {
     return this.versionsService.findDevStatus();
   }
 
   @Get('draft/latest')
+  @Auth(ValidRoles.superadmin)
   findLatestDraft() {
     return this.versionsService.findLatestDraft();
   }
@@ -93,11 +127,13 @@ export class VersionsController {
   }
 
   @Get()
+  @Auth(ValidRoles.superadmin)
   findAll() {
     return this.versionsService.findAll();
   }
 
   @Get(':id')
+  @Auth(ValidRoles.superadmin)
   findOne(@Param('id') id: string) {
     return this.versionsService.findOne(id);
   }
@@ -116,6 +152,7 @@ export class VersionsController {
 
   // ---- Nested Items CRUD ----
   @Get(':versionId/items')
+  @Auth(ValidRoles.superadmin)
   listItems(@Param('versionId') versionId: string) {
     return this.versionsService.listItems(versionId);
   }

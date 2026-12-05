@@ -11,7 +11,9 @@ import {
 } from '@nestjs/common';
 import { SuggestionsService } from './suggestions.service';
 import { CreateSuggestionDto } from './dto/create-suggestion.dto';
+import { CreateInternalSuggestionDto } from './dto/create-internal-suggestion.dto';
 import { SuggestionsQueryDto } from './dto/suggestions-query.dto';
+import { InternalSuggestionQueryDto } from './dto/internal-suggestion-query.dto';
 import {
   UpdateSuggestionDto,
   RejectSuggestionDto,
@@ -21,15 +23,48 @@ import { Auth } from 'src/identity/auth/decorators/auth.decorator';
 import { GetUser } from 'src/identity/auth/decorators/get-user.decorator';
 import { User } from 'src/identity/auth/entities/user.entity';
 import { ValidRoles } from 'src/identity/auth/interfaces/valid-roles';
+import { CreateVersionItemFromSuggestionDto } from '../versions/dto/create-version-item-from-suggestion.dto';
+import { CreateInternalVersionItemDto } from '../versions/dto/create-internal-version-item.dto';
+import { VersionsService } from '../versions/versions.service';
 
 @Controller('suggestions')
 export class SuggestionsController {
-  constructor(private readonly suggestionsService: SuggestionsService) {}
+  constructor(
+    private readonly suggestionsService: SuggestionsService,
+    private readonly versionsService: VersionsService,
+  ) {}
 
   @Post()
   @Auth()
   create(@Body() dto: CreateSuggestionDto, @GetUser() user: User) {
     return this.suggestionsService.create(dto, user);
+  }
+
+  @Post('internal')
+  @Auth(ValidRoles.riffvalley)
+  createInternal(
+    @Body() dto: CreateInternalSuggestionDto,
+    @GetUser() user: User,
+  ) {
+    return this.suggestionsService.createInternal(dto, user);
+  }
+
+  @Post(':id/version-item/public')
+  @Auth(ValidRoles.superadmin)
+  createPublicVersionItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateVersionItemFromSuggestionDto,
+  ) {
+    return this.versionsService.createPublicItemFromSuggestion(id, dto);
+  }
+
+  @Post(':id/version-item/internal')
+  @Auth(ValidRoles.superadmin)
+  createInternalVersionItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateInternalVersionItemDto,
+  ) {
+    return this.versionsService.createInternalItemFromSuggestion(id, dto);
   }
 
   @Get()
@@ -42,6 +77,21 @@ export class SuggestionsController {
   @Auth()
   findMine(@GetUser() user: User, @Query() filters: SuggestionsQueryDto) {
     return this.suggestionsService.findByUser(user, filters);
+  }
+
+  @Get('internal/my')
+  @Auth(ValidRoles.riffvalley)
+  findMineInternal(
+    @GetUser() user: User,
+    @Query() filters: InternalSuggestionQueryDto,
+  ) {
+    return this.suggestionsService.findInternalByUser(user, filters);
+  }
+
+  @Get('internal')
+  @Auth(ValidRoles.superadmin)
+  findAllInternal(@Query() filters: InternalSuggestionQueryDto) {
+    return this.suggestionsService.findAllInternal(filters);
   }
 
   @Get(':id')

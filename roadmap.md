@@ -12,6 +12,16 @@ Roadmap de reorganización progresiva del backend de Riff Valley para mejorar la
 - Mantener la arquitectura NestJS/TypeORM comprensible y cohesionada; no añadir capas o abstracciones sin una necesidad concreta.
 - Corregir únicamente problemas demostrablemente introducidos por la tarea en ejecución. Los hallazgos preexistentes, desconocidos o fuera de alcance se reportan sin corregirlos ni suprimirlos, y sin modificar `.impeccable/config.json` para satisfacer un hook.
 
+## Protocolo para las siguientes subtareas VER
+
+- Usar exclusivamente el checkout persistente `/home/tottibero/workspaces/riffvalley/riffvalley-app-back-ver-b01a` y la rama `feat/ver-versions-management`, asociada al PR #224 hacia `main`. No crear ramas por subtarea, clones ni worktrees; conservar el mismo PR y no integrar a `main` hasta cerrar el bloque backend y recibir autorización explícita.
+- No crear commits ni hacer push hasta que el usuario acepte la subtarea revisada. Tras cada aceptación, publicar únicamente en la rama VER existente y mantener el PR #224.
+- Durante cada subtarea, ejecutar pruebas focalizadas, typecheck y lint de solo lectura sobre los archivos modificados.
+- Usar PostgreSQL temporal solo cuando el cambio requiera verificar persistencia, relaciones, constraints o atomicidad.
+- Ejecutar la verificación completa una vez al finalizar cada bloque VER; no repetirla al cerrar una subtarea ya verificada si no hubo cambios funcionales.
+- Registrar y cerrar cada subtarea de forma independiente tras su aceptación, sin repetir comprobaciones ya aprobadas.
+- Mantener la documentación y los informes breves, con alcance, resultados y dependencias pendientes.
+
 ## Roadmaps por área
 
 - [Catalog](roadmap/catalog/README.md) — ownership de Catalog y planificación de Discs, Artists, Genres, Countries e integración de Catalog; CAT-ART-2b/4b y CAT-DISC-5a/5b/5b.1 completadas; las siguientes fases de Artistas y Discs siguen pendientes.
@@ -24,6 +34,20 @@ Roadmap de reorganización progresiva del backend de Riff Valley para mejorar la
 - [Integrations Cleanup](roadmap/integrations/README.md#integrations-cleanup) — auditoría interna y saneamiento progresivo de las ocho integraciones.
 - [Backend Architecture](roadmap/backend-architecture.md) — inventario global de módulos, ownership propuesto, árbol objetivo y plan futuro de reorganización física sin cambios de comportamiento.
 - [E-CC-8 — Política de ciclo editorial](roadmap/editorial/content-lifecycle.md) — auditoría y política definitiva de DELETE Content, corrección de Video y dependencia pendiente de confirmaciones frontend.
+- [VER-B01a — Seguridad de endpoints Versions y Feedback](roadmap/versions/VER-B01a.md) — subtarea completada y cerrada por aceptación del usuario el 2026-12-01; VER-B01 (B01a–B01b) también queda COMPLETADA Y CERRADA. VER-00 en el roadmap frontend es la fuente canónica.
+- [VER-B01b — Permisos del flujo interno](roadmap/versions/VER-B01b.md) — COMPLETADA Y CERRADA por aceptación explícita el 2026-12-01; añade consultas propias internas para `riffvalley`/`superadmin` y gestión global interna exclusiva de `superadmin`. Checkout persistente backend: `/home/tottibero/workspaces/riffvalley/riffvalley-app-back-ver-b01a`.
+- [VER-B03a — Backlog y contratos de ítems](roadmap/versions/VER-B03a.md) — COMPLETADA Y CERRADA por aceptación del usuario el 2026-12-02; añade contratos administrativos aislados por audiencia y nulabilidad definitiva de branch. Protección de ítems públicos publicados adelantada para B03c. VER-B03 queda COMPLETADO Y CERRADO.
+- [VER-B03b — Transiciones y reglas por audiencia](roadmap/versions/VER-B03b.md) — COMPLETADA Y CERRADA por aceptación explícita del usuario el 2026-12-02; implementa las matrices públicas e internas, validación de branch y movimientos de Backlog. VER-B03c y B03d también están COMPLETADAS Y CERRADAS.
+- [VER-B03c — Prioridad histórica y protección de publicación](roadmap/versions/VER-B03c.md) — COMPLETADA Y CERRADA por aceptación del usuario el 2026-12-02; proyecta `suggestion` como `low` sin reescribir datos, rechaza esa prioridad en altas y reutiliza las protecciones existentes de publicación.
+- [VER-B03d — Borrado transaccional de ítems y aportaciones](roadmap/versions/VER-B03d.md) — COMPLETADA Y CERRADA por aceptación del usuario el 2026-12-05; borra ítems públicos no publicados e internos, devuelve sus aportaciones a Pendiente atómicamente y conserva bloqueada la eliminación de ítems públicos publicados. **VER-B03 queda COMPLETADO Y CERRADO.**
+- [VER-B04a — Crear ítems desde reportes](roadmap/versions/VER-B04a.md) — COMPLETADA Y CERRADA por aceptación del usuario el 2026-12-05; crea tareas con la misma audiencia que el reporte y vincula ambas escrituras dentro de una transacción. B04b permanece pendiente y no iniciada.
+- [VER-B02a — Modelo de audiencia pública e interna](roadmap/versions/VER-B02a.md) — completada y cerrada por aceptación explícita del usuario el 2026-12-01; sin persistencia hasta B02c.
+- [VER-B02b — Catálogo de categorías internas](roadmap/versions/VER-B02b.md) — completada y cerrada por aceptación explícita del usuario el 2026-12-01; catálogo separado del público.
+- [VER-B02c — Migración definitiva del modelo de audiencia](roadmap/versions/VER-B02c.md) — completada y cerrada por aceptación explícita del usuario el 2026-12-01; esquema definitivo, sin fallback ni defaults.
+- [VER-B02d — Contratos y validaciones de audiencia](roadmap/versions/VER-B02d.md) — completada y cerrada por aceptación explícita del usuario el 2026-12-01; contratos separados por audiencia, clasificación inmutable y publicación según D-07. Checkout persistente backend: `/home/tottibero/workspaces/riffvalley/riffvalley-app-back-ver-b01a`.
+- [VER-B02e — Auditoría integral del modelo de audiencia](roadmap/versions/VER-B02e.md) — completada y cerrada por aceptación explícita del usuario el 2026-12-01. VER-B02a–B02e y el bloque VER-B02 quedan COMPLETADOS Y CERRADOS. Checkout persistente backend: `/home/tottibero/workspaces/riffvalley/riffvalley-app-back-ver-b01a`.
+- **VER-B02 — Modelo de audiencia (B02a–B02e): COMPLETADO Y CERRADO** por aceptación del usuario el 2026-12-01.
+- **VER-99 — Limpieza final de checkouts VER:** al completar e integrar la iniciativa, eliminar solo los auxiliares VER después de verificar limpieza e integración/respaldo de commits y documentos; conservar repositorios originales. Pendiente del cierre global.
 - [Backend Cleanup](roadmap/backend-cleanup/README.md) — reglas, inventario global y auditorías de Catalog, Editorial y Communications; [Quality Gates](roadmap/backend-cleanup/quality-gates.md) conserva la norma estructural y BC-QG2. Editorial quedó completado por BC-ED-0 (2026-10-20) y Communications por BC-COM-2 (2026-10-21).
 - [NEWS-CACHE-01 — caché del feed público](roadmap/news-feed-cache.md) — análisis y plan para cachear `/api/news/feed` en memoria por proceso, sin implementar todavía.
 - [BC-ID-9 — retirada de autenticación legacy](roadmap/backend-cleanup/identity-legacy-retirement.md) — inventario y plan de retirada del login sin negociación, preservando `refresh-v1`.
