@@ -27,6 +27,8 @@ describe('SuggestionsController authorization metadata', () => {
     const roleProtectedRoutes = [
       ['findAll', 'GET', '/'],
       ['findAllInternal', 'GET', 'internal'],
+      ['createPublicVersionItem', 'POST', ':id/version-item/public'],
+      ['createInternalVersionItem', 'POST', ':id/version-item/internal'],
       ['findOne', 'GET', ':id'],
       ['update', 'PATCH', ':id'],
       ['setInProgress', 'PATCH', ':id/progress'],
@@ -42,7 +44,7 @@ describe('SuggestionsController authorization metadata', () => {
     for (const [methodName, httpMethod, path] of roleProtectedRoutes) {
       const routeHandler = handler(methodName);
       expect(Reflect.getMetadata(METHOD_METADATA, routeHandler)).toBe(
-        { GET: 0, PATCH: 4, DELETE: 3 }[httpMethod],
+        { GET: 0, POST: 1, PATCH: 4, DELETE: 3 }[httpMethod],
       );
       expect(Reflect.getMetadata(PATH_METADATA, routeHandler)).toBe(path);
       const minimumRole = Reflect.getMetadata(META_MINIMUM_ROLE, routeHandler);
@@ -145,7 +147,12 @@ describe('SuggestionsController internal query handlers', () => {
       Object.create(SuggestionsService.prototype) as SuggestionsService,
       serviceMock,
     );
-    const controller = new SuggestionsController(service);
+    const controller = new SuggestionsController(
+      service,
+      Object.create(
+        null,
+      ) as import('../../versions/versions.service').VersionsService,
+    );
 
     await expect(controller.findMineInternal(user, filters)).resolves.toBe(
       result,
@@ -165,7 +172,12 @@ describe('SuggestionsController internal query handlers', () => {
       Object.create(SuggestionsService.prototype) as SuggestionsService,
       serviceMock,
     );
-    const controller = new SuggestionsController(service);
+    const controller = new SuggestionsController(
+      service,
+      Object.create(
+        null,
+      ) as import('../../versions/versions.service').VersionsService,
+    );
 
     await expect(controller.findAllInternal(filters)).resolves.toBe(result);
     expect(serviceMock.findAllInternal).toHaveBeenCalledWith(filters);

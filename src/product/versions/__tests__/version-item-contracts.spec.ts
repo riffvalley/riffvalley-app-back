@@ -4,6 +4,7 @@ import { Audience } from '../../audience/audience';
 import { InternalArea } from '../../audience/internal-area';
 import { CreateInternalVersionItemDto } from '../dto/create-internal-version-item.dto';
 import { CreateVersionItemDto } from '../dto/create-version-item.dto';
+import { CreateVersionItemFromSuggestionDto } from '../dto/create-version-item-from-suggestion.dto';
 import { UpdateInternalVersionItemDto } from '../dto/update-internal-version-item.dto';
 import { UpdateVersionItemDto } from '../dto/update-version-item.dto';
 import { Priority } from '../entities/version-item.entity';
@@ -37,6 +38,29 @@ describe('VersionItem administrative contracts', () => {
         validatePayload(CreateVersionItemDto, payload),
       ).resolves.toHaveLength(0);
     }
+  });
+
+  it('extends public item validation with an optional UUID version for report creation', async () => {
+    const basePayload = {
+      type: 'feat',
+      description: 'Created from a public report',
+    };
+
+    await expect(
+      validatePayload(CreateVersionItemFromSuggestionDto, basePayload),
+    ).resolves.toHaveLength(0);
+    await expect(
+      validatePayload(CreateVersionItemFromSuggestionDto, {
+        ...basePayload,
+        versionId: '00000000-0000-4000-8000-000000000001',
+      }),
+    ).resolves.toHaveLength(0);
+
+    const errors = await validatePayload(CreateVersionItemFromSuggestionDto, {
+      ...basePayload,
+      versionId: 'not-a-uuid',
+    });
+    expect(errors.map((error) => error.property)).toContain('versionId');
   });
 
   it('allows the historical suggestion value through the update contract', async () => {

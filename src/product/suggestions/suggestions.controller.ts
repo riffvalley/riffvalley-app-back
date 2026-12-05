@@ -23,10 +23,16 @@ import { Auth } from 'src/identity/auth/decorators/auth.decorator';
 import { GetUser } from 'src/identity/auth/decorators/get-user.decorator';
 import { User } from 'src/identity/auth/entities/user.entity';
 import { ValidRoles } from 'src/identity/auth/interfaces/valid-roles';
+import { CreateVersionItemFromSuggestionDto } from '../versions/dto/create-version-item-from-suggestion.dto';
+import { CreateInternalVersionItemDto } from '../versions/dto/create-internal-version-item.dto';
+import { VersionsService } from '../versions/versions.service';
 
 @Controller('suggestions')
 export class SuggestionsController {
-  constructor(private readonly suggestionsService: SuggestionsService) {}
+  constructor(
+    private readonly suggestionsService: SuggestionsService,
+    private readonly versionsService: VersionsService,
+  ) {}
 
   @Post()
   @Auth()
@@ -41,6 +47,24 @@ export class SuggestionsController {
     @GetUser() user: User,
   ) {
     return this.suggestionsService.createInternal(dto, user);
+  }
+
+  @Post(':id/version-item/public')
+  @Auth(ValidRoles.superadmin)
+  createPublicVersionItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateVersionItemFromSuggestionDto,
+  ) {
+    return this.versionsService.createPublicItemFromSuggestion(id, dto);
+  }
+
+  @Post(':id/version-item/internal')
+  @Auth(ValidRoles.superadmin)
+  createInternalVersionItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateInternalVersionItemDto,
+  ) {
+    return this.versionsService.createInternalItemFromSuggestion(id, dto);
   }
 
   @Get()

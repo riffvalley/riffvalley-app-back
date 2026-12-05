@@ -2,11 +2,12 @@
 import { Version, VersionStatus } from './entities/version.entity';
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, IsNull, FindOptionsWhere } from 'typeorm';
+import { EntityManager, Repository, IsNull, FindOptionsWhere } from 'typeorm';
 import { VersionItem } from './entities/version-item.entity';
 import {
   Suggestion,
@@ -22,6 +23,7 @@ import { DevState, Priority } from './entities/version-item.entity';
 import { Audience } from '../audience/audience';
 import { InternalArea, isInternalArea } from '../audience/internal-area';
 import { CreateInternalVersionItemDto } from './dto/create-internal-version-item.dto';
+import { CreateVersionItemFromSuggestionDto } from './dto/create-version-item-from-suggestion.dto';
 import { UpdateInternalVersionItemDto } from './dto/update-internal-version-item.dto';
 import {
   InternalItemBoardState,
@@ -332,7 +334,110 @@ export class VersionsService {
       this.assertPublicVersionWritable(version);
     }
 
-    // 1. Si no esta en una version la tarea esta en estado de TODO
+    const item = this.buildPublicItem(this.itemsRepo, dto, version);
+    return projectLegacyPriority(await this.itemsRepo.save(item));
+  }
+
+  async createPublicItemFromSuggestion(
+    suggestionId: string,
+    dto: CreateVersionItemFromSuggestionDto,
+  ): Promise<VersionItem> {
+    return this.createItemFromSuggestion(
+      suggestionId,
+      Audience.PUBLIC,
+      dto.versionId,
+      (manager, version) =>
+        this.buildPublicItem(manager.getRepository(VersionItem), dto, version),
+    );
+  }
+
+  async createInternalItem(
+    dto: CreateInternalVersionItemDto,
+  ): Promise<VersionItem> {
+    const version = dto.versionId
+      ? await this.findVersion(dto.versionId)
+      : null;
+    const item = this.buildInternalItem(this.itemsRepo, dto, version);
+    return projectLegacyPriority(await this.itemsRepo.save(item));
+  }
+
+  async createInternalItemFromSuggestion(
+    suggestionId: string,
+    dto: CreateInternalVersionItemDto,
+  ): Promise<VersionItem> {
+    return this.createItemFromSuggestion(
+      suggestionId,
+      Audience.INTERNAL,
+      dto.versionId,
+      (manager, version) =>
+        this.buildInternalItem(
+          manager.getRepository(VersionItem),
+          dto,
+          version,
+        ),
+    );
+  }
+
+  private async createItemFromSuggestion(
+    suggestionId: string,
+    audience: Audience,
+    versionId: string | null | undefined,
+    buildItem: (manager: EntityManager, version: Version | null) => VersionItem,
+  ): Promise<VersionItem> {
+    return this.itemsRepo.manager.transaction(async (manager) => {
+      const suggestionsRepo = manager.getRepository(Suggestion);
+      const suggestion = await suggestionsRepo.findOne({
+        where: { id: suggestionId },
+        lock: { mode: 'pessimistic_write' },
+        loadEagerRelations: false,
+      });
+      if (!suggestion) {
+        throw new NotFoundException(`Suggestion ${suggestionId} not found`);
+      }
+      if (suggestion.audience !== audience) {
+        throw new BadRequestException(
+          'Suggestion and VersionItem must have compatible audiences',
+        );
+      }
+      if (suggestion.versionItemId || suggestion.versionItem) {
+        throw new ConflictException(
+          'Suggestion is already linked to a VersionItem.',
+        );
+      }
+
+      let version: Version | null = null;
+      if (versionId) {
+        version = await manager.getRepository(Version).findOne({
+          where: { id: versionId },
+          loadEagerRelations: false,
+        });
+        if (!version)
+          throw new NotFoundException(`Version ${versionId} not found`);
+        if (
+          audience === Audience.PUBLIC &&
+          version.status !== VersionStatus.EN_DESARROLLO
+        ) {
+          throw new BadRequestException(
+            'Public items can only be created in the development version or Backlog.',
+          );
+        }
+      }
+
+      const itemsRepo = manager.getRepository(VersionItem);
+      const item = await itemsRepo.save(buildItem(manager, version));
+      suggestion.versionItem = item;
+      suggestion.versionItemId = item.id;
+      await suggestionsRepo.save(suggestion);
+      return projectLegacyPriority(item);
+    });
+  }
+
+  private buildPublicItem(
+    itemsRepo: Repository<VersionItem>,
+    dto: CreateVersionItemDto,
+    version: Version | null,
+  ): VersionItem {
+    assertNewPriority(dto.priority);
     if (!version && dto.state !== undefined && dto.state !== DevState.TODO) {
       throw new BadRequestException(
         'Public backlog items must remain in todo state.',
@@ -340,8 +445,7 @@ export class VersionsService {
     }
     const state = version ? (dto.state ?? DevState.TODO) : DevState.TODO;
     assertPublicBranchForState(state, dto.branch);
-
-    const item = this.itemsRepo.create({
+    return itemsRepo.create({
       audience: Audience.PUBLIC,
       type: dto.type,
       description: dto.description,
@@ -353,21 +457,19 @@ export class VersionsService {
       backUser: dto.backUserId ? { id: dto.backUserId } : undefined,
       frontUser: dto.frontUserId ? { id: dto.frontUserId } : undefined,
     });
-    return projectLegacyPriority(await this.itemsRepo.save(item));
   }
 
-  async createInternalItem(
+  private buildInternalItem(
+    itemsRepo: Repository<VersionItem>,
     dto: CreateInternalVersionItemDto,
-  ): Promise<VersionItem> {
+    version: Version | null,
+  ): VersionItem {
     assertNewPriority(dto.priority);
     assertBranchFormat(dto.branch);
     if (dto.internalArea !== undefined && dto.internalArea !== null) {
       this.assertInternalArea(dto.internalArea);
     }
-    const version = dto.versionId
-      ? await this.findVersion(dto.versionId)
-      : null;
-    const item = this.itemsRepo.create({
+    return itemsRepo.create({
       audience: Audience.INTERNAL,
       type: dto.type,
       description: dto.description,
@@ -380,7 +482,6 @@ export class VersionsService {
       backUser: dto.backUserId ? { id: dto.backUserId } : null,
       frontUser: dto.frontUserId ? { id: dto.frontUserId } : null,
     });
-    return projectLegacyPriority(await this.itemsRepo.save(item));
   }
 
   async updateItem(
