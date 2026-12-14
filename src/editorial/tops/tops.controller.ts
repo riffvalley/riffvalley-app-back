@@ -29,6 +29,11 @@ import { TopsService } from './tops.service';
 export class TopsController {
   constructor(private readonly topsService: TopsService) {}
 
+  @Get('public/years')
+  findAvailableYears() {
+    return this.topsService.findAvailableYears();
+  }
+
   @Get('public')
   findAllPublic(@Query() query: FindPublicTopsQueryDto) {
     return this.topsService.findAllPublic(query);

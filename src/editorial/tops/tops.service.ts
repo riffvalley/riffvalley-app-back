@@ -141,6 +141,17 @@ export class TopsService {
     return tops.map((top) => this.toPublicView(top, todayInMadrid));
   }
 
+  async findAvailableYears(): Promise<number[]> {
+    const rows = await this.topsRepository
+      .createQueryBuilder('top')
+      .select('top.editionYear', 'year')
+      .distinct(true)
+      .orderBy('year', 'DESC')
+      .getRawMany<{ year: number | string }>();
+
+    return rows.map(({ year }) => Number(year));
+  }
+
   async findOne(id: string): Promise<TopAdminView> {
     const todayInMadrid = this.currentEditorialDate();
     const top = await this.baseAdminQuery()
