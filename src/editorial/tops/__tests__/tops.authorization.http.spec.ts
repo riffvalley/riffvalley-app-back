@@ -18,14 +18,17 @@ import { ValidRoles } from '../../../identity/authorization/interfaces/valid-rol
 import { TopsController } from '../tops.controller';
 import { TopsService } from '../tops.service';
 import { TOP_COVER_MAX_BYTES } from '../helpers/top-cover';
+import { currentMadridYear } from '../dto/edition-year.validator';
 
 const secret = 'tops-administration-http-test-secret';
 const topId = '00000000-0000-4000-8000-000000000001';
 const discId = '00000000-0000-4000-8000-000000000002';
+const currentYear = currentMadridYear();
 const topView = {
   id: topId,
   title: 'Top',
   date: '2026-02-28',
+  editionYear: currentYear,
   status: 'published',
   discId,
   disc: { id: discId, name: 'Album', artistName: 'Artist', image: null },
@@ -115,7 +118,12 @@ describe('Tops administrative HTTP authorization', () => {
       {
         method: 'post',
         path: '/api/tops',
-        body: { title: 'Top', discId, date: '2026-02-28' },
+        body: {
+          title: 'Top',
+          discId,
+          date: '2026-02-28',
+          editionYear: currentYear,
+        },
       },
       {
         method: 'patch',
@@ -169,7 +177,13 @@ describe('Tops administrative HTTP authorization', () => {
       {
         method: 'post',
         path: '/api/tops',
-        body: { title: 'Top', discId, date: '2026-02-28', coverKey: 'secret' },
+        body: {
+          title: 'Top',
+          discId,
+          date: '2026-02-28',
+          editionYear: currentYear,
+          coverKey: 'secret',
+        },
       },
       ValidRoles.riffvalley,
     ).expect(400);
@@ -233,6 +247,7 @@ describe('Tops administrative HTTP authorization', () => {
     const publicTop = {
       id: topId,
       date: '2099-02-28',
+      editionYear: currentYear,
       status: 'scheduled',
       title: null,
       discCoverUrl: null,
@@ -254,14 +269,13 @@ describe('Tops administrative HTTP authorization', () => {
 
     topsService.findAllPublic.mockResolvedValue([]);
     await request(app.getHttpServer())
-      .get('/api/tops/public?year=2027')
+      .get(`/api/tops/public?year=${currentYear}`)
       .expect(200)
       .expect([]);
 
     await request(app.getHttpServer())
       .get('/api/tops/public?year=9999')
-      .expect(200)
-      .expect([]);
+      .expect(400);
 
     for (const query of [
       '',
@@ -270,7 +284,8 @@ describe('Tops administrative HTTP authorization', () => {
       '?year=2026.5',
       '?year=-026',
       '?year=2026-01-01',
-      '?year=0000',
+      '?year=2019',
+      `?year=${currentYear + 1}`,
       '?year=2026&isPublished=false',
       '?year=2026&plugin=writers',
     ]) {

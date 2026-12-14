@@ -21,6 +21,7 @@ function makeTop(coverKey: string | null = null): Top {
       artist: { name: 'Artist' },
     } as Top['disc'],
     date: '2026-02-28',
+    editionYear: 2026,
     articleUrl: null,
     instagramUrl: null,
     coverKey,

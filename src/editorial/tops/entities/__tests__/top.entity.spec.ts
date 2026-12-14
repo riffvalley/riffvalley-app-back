@@ -26,6 +26,7 @@ describe('Top ORM metadata', () => {
       'discId',
       'articleUrl',
       'date',
+      'editionYear',
       'instagramUrl',
       'coverKey',
       'isPublished',
@@ -53,6 +54,11 @@ describe('Top ORM metadata', () => {
         expect.objectContaining({
           propertyName: 'date',
           type: 'date',
+          isNullable: false,
+        }),
+        expect.objectContaining({
+          propertyName: 'editionYear',
+          type: 'integer',
           isNullable: false,
         }),
         expect.objectContaining({
@@ -119,6 +125,12 @@ describe('Top ORM metadata', () => {
     ).toBe(false);
     expect(metadata.uniques).toHaveLength(0);
     expect(metadata.indices).toHaveLength(0);
+    expect(metadata.checks).toEqual([
+      expect.objectContaining({
+        name: 'CHK_tops_editionYear',
+        expression: '"editionYear" BETWEEN 2020 AND 9999',
+      }),
+    ]);
     expect(metadata.columns.map((column) => column.propertyName)).not.toEqual(
       expect.arrayContaining(['year', 'sortOrder']),
     );
