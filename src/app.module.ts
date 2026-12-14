@@ -35,6 +35,7 @@ import { ArticlesModule } from './editorial/articles/articles.module';
 import { VideosModule } from './editorial/videos/videos.module';
 import { NationalReleasesModule } from './editorial/national-releases/national-releases.module';
 import { SpotifyPlaylistsModule } from './editorial/playlists/spotify-playlists/spotify-playlists.module';
+import { TopsModule } from './editorial/tops/tops.module';
 
 // Identity
 import { AuthModule } from './identity/auth/auth.module';
@@ -92,6 +93,7 @@ import { VersionsModule } from './product/versions/versions.module';
     VideosModule,
     NationalReleasesModule,
     SpotifyPlaylistsModule,
+    TopsModule,
 
     // Identity
     AuthModule,
