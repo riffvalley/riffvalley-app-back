@@ -7,6 +7,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { IsCalendarDate } from './is-calendar-date';
+import { IsEditionYear } from './edition-year.validator';
 import { IsArticleTopUrl, IsInstagramTopUrl } from './top-url.validators';
 
 const trimText = ({ value }: { value: unknown }): unknown =>
@@ -26,6 +27,9 @@ export class CreateTopDto {
 
   @IsUUID()
   discId: string;
+
+  @IsEditionYear()
+  editionYear: number;
 
   @IsCalendarDate()
   date: string;

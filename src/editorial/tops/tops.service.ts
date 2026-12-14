@@ -22,6 +22,7 @@ export interface TopAdminView {
   id: string;
   title: string;
   date: string;
+  editionYear: number;
   status: 'scheduled' | 'published';
   discId: string;
   disc: {
@@ -41,6 +42,7 @@ export interface TopAdminView {
 export interface TopPublicView {
   id: string;
   date: string;
+  editionYear: number;
   status: 'scheduled' | 'published';
   title: string | null;
   discCoverUrl: string | null;
@@ -67,6 +69,7 @@ export class TopsService {
       title: dto.title,
       discId: dto.discId,
       date: dto.date,
+      editionYear: dto.editionYear,
       articleUrl: dto.articleUrl ?? null,
       instagramUrl: dto.instagramUrl ?? null,
       isPublished: false,
@@ -80,22 +83,19 @@ export class TopsService {
     let year: number | undefined;
     if (query.year !== undefined) {
       year = Number(query.year);
-      if (!Number.isSafeInteger(year) || year < 1 || year > 9999) {
+      const currentYear = Number(todayInMadrid.slice(0, 4));
+      if (!Number.isSafeInteger(year) || year < 2020 || year > currentYear) {
         throw new BadRequestException(
-          'year must be an integer between 1 and 9999',
+          'year must be an edition year between 2020 and the current year in Europe/Madrid',
         );
       }
     }
 
     const builder = this.baseAdminQuery();
     if (year !== undefined && query.year !== undefined) {
-      builder
-        .andWhere('top.date >= :yearStart', {
-          yearStart: `${query.year.padStart(4, '0')}-01-01`,
-        })
-        .andWhere('top.date < :yearEnd', {
-          yearEnd: `${String(year + 1).padStart(4, '0')}-01-01`,
-        });
+      builder.andWhere('top.editionYear = :editionYear', {
+        editionYear: year,
+      });
     }
     if (query.isPublished !== undefined) {
       builder.andWhere('top.isPublished = :isPublished', {
@@ -117,9 +117,6 @@ export class TopsService {
 
   async findAllPublic(query: FindPublicTopsQueryDto): Promise<TopPublicView[]> {
     const todayInMadrid = this.currentEditorialDate();
-    const yearStart = `${String(query.year).padStart(4, '0')}-01-01`;
-    const yearEnd = `${String(query.year + 1).padStart(4, '0')}-01-01`;
-
     const tops = await this.topsRepository
       .createQueryBuilder('top')
       .leftJoin('top.disc', 'disc')
@@ -127,14 +124,16 @@ export class TopsService {
         'top.id',
         'top.title',
         'top.date',
+        'top.editionYear',
         'top.articleUrl',
         'top.instagramUrl',
         'top.coverKey',
         'disc.id',
         'disc.image',
       ])
-      .where('top.date >= :yearStart', { yearStart })
-      .andWhere('top.date < :yearEnd', { yearEnd })
+      .where('top.editionYear = :editionYear', {
+        editionYear: query.year,
+      })
       .orderBy('top.date', 'ASC')
       .addOrderBy('top.id', 'ASC')
       .getMany();
@@ -162,6 +161,7 @@ export class TopsService {
         | 'title'
         | 'discId'
         | 'date'
+        | 'editionYear'
         | 'articleUrl'
         | 'instagramUrl'
         | 'isPublished'
@@ -170,6 +170,7 @@ export class TopsService {
     if (dto.title !== undefined) values.title = dto.title;
     if (dto.discId !== undefined) values.discId = dto.discId;
     if (dto.date !== undefined) values.date = dto.date;
+    if (dto.editionYear !== undefined) values.editionYear = dto.editionYear;
     if (dto.articleUrl !== undefined) values.articleUrl = dto.articleUrl;
     if (dto.instagramUrl !== undefined) values.instagramUrl = dto.instagramUrl;
     if (dto.isPublished !== undefined) values.isPublished = dto.isPublished;
@@ -273,6 +274,7 @@ export class TopsService {
         'top.id',
         'top.title',
         'top.date',
+        'top.editionYear',
         'top.discId',
         'top.articleUrl',
         'top.instagramUrl',
@@ -293,6 +295,7 @@ export class TopsService {
       id: top.id,
       title: top.title,
       date: top.date,
+      editionYear: top.editionYear,
       status: top.date > todayInMadrid ? 'scheduled' : 'published',
       discId: top.discId,
       disc: {
@@ -318,6 +321,7 @@ export class TopsService {
         id: top.id,
         title: null,
         date: top.date,
+        editionYear: top.editionYear,
         status: 'scheduled',
         discCoverUrl: null,
         articleUrl: null,
@@ -330,6 +334,7 @@ export class TopsService {
       id: top.id,
       title: top.title,
       date: top.date,
+      editionYear: top.editionYear,
       status: 'published',
       discCoverUrl: top.disc?.image ?? null,
       articleUrl: top.articleUrl ?? null,

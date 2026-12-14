@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Disc } from '../../../catalog/discs/entities/disc.entity';
 import { CreateTopDto } from '../dto/create-top.dto';
 import { FindPublicTopsQueryDto } from '../dto/find-public-tops-query.dto';
+import { currentMadridYear } from '../dto/edition-year.validator';
 import { TopsService } from '../tops.service';
 import { Top } from '../entities/top.entity';
 
@@ -20,6 +21,7 @@ function makeTop(overrides: Partial<Top> = {}): Top {
       artist: { name: 'Artist' },
     } as Disc,
     date: '2026-02-28',
+    editionYear: 2026,
     articleUrl: null,
     instagramUrl: null,
     coverKey: null,
@@ -80,12 +82,14 @@ describe('TopsService', () => {
     const result = await service.create({
       title: 'Top',
       discId,
+      editionYear: 2025,
       date: '2026-02-28',
     } as CreateTopDto);
 
     expect(tops.create).toHaveBeenCalledWith({
       title: 'Top',
       discId,
+      editionYear: 2025,
       date: '2026-02-28',
       articleUrl: null,
       instagramUrl: null,
@@ -116,13 +120,14 @@ describe('TopsService', () => {
     );
   });
 
-  it('filters by inclusive/exclusive year, publication, and title, with stable ordering', async () => {
+  it('filters by edition year, publication, and title, with stable ordering', async () => {
     const builder = configureListQuery([]);
     await service.findAll({ year: '2026', isPublished: 'false', q: ' Top ' });
 
-    expect(builder.andWhere).toHaveBeenCalledWith('top.date < :yearEnd', {
-      yearEnd: '2027-01-01',
-    });
+    expect(builder.andWhere).toHaveBeenCalledWith(
+      'top.editionYear = :editionYear',
+      { editionYear: 2026 },
+    );
     expect(builder.andWhere).toHaveBeenCalledWith(
       'top.isPublished = :isPublished',
       {
@@ -134,6 +139,22 @@ describe('TopsService', () => {
     });
     expect(builder.orderBy).toHaveBeenCalledWith('top.date', 'ASC');
     expect(builder.addOrderBy).toHaveBeenCalledWith('top.id', 'ASC');
+  });
+
+  it('finds an edition whose publication date is in a different year', async () => {
+    const top = makeTop({ date: '2026-12-31', editionYear: 2025 });
+    const builder = configureListQuery([top]);
+
+    const results = await service.findAll({ year: '2025' });
+
+    expect(builder.andWhere).toHaveBeenCalledWith(
+      'top.editionYear = :editionYear',
+      { editionYear: 2025 },
+    );
+    expect(results[0]).toMatchObject({
+      date: '2026-12-31',
+      editionYear: 2025,
+    });
   });
 
   it('returns isPublished separately from date-derived status in the administrative projection', async () => {
@@ -149,6 +170,7 @@ describe('TopsService', () => {
     const results = await service.findAll({});
 
     expect(results).toHaveLength(2);
+    expect(results.map(({ editionYear }) => editionYear)).toEqual([2026, 2026]);
     expect(results.map((result) => result.isPublished)).toEqual([true, false]);
     expect(results.map((result) => result.status)).toEqual([
       'scheduled',
@@ -160,11 +182,12 @@ describe('TopsService', () => {
     expect(results[0]).not.toHaveProperty('disc.favorites');
   });
 
-  it('returns a minimal public projection for the requested year without filtering isPublished', async () => {
+  it('returns a minimal public projection for the requested edition year without filtering isPublished', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-12-30T12:00:00Z'));
     const coverKey = 'tops/reels/' + id + '/cover.webp';
     const top = makeTop({
       date: '2026-12-31',
+      editionYear: 2025,
       articleUrl: null,
       instagramUrl: 'https://www.instagram.com/reel/one',
       coverKey,
@@ -173,16 +196,14 @@ describe('TopsService', () => {
     const builder = configureListQuery([top]);
 
     const result = await service.findAllPublic({
-      year: 2026,
+      year: 2025,
     } as FindPublicTopsQueryDto);
 
     expect(builder.leftJoin).toHaveBeenCalledWith('top.disc', 'disc');
-    expect(builder.where).toHaveBeenCalledWith('top.date >= :yearStart', {
-      yearStart: '2026-01-01',
-    });
-    expect(builder.andWhere).toHaveBeenCalledWith('top.date < :yearEnd', {
-      yearEnd: '2027-01-01',
-    });
+    expect(builder.where).toHaveBeenCalledWith(
+      'top.editionYear = :editionYear',
+      { editionYear: 2025 },
+    );
     expect(builder.orderBy).toHaveBeenCalledWith('top.date', 'ASC');
     expect(builder.addOrderBy).toHaveBeenCalledWith('top.id', 'ASC');
     expect(result).toEqual([
@@ -190,6 +211,7 @@ describe('TopsService', () => {
         id,
         title: null,
         date: '2026-12-31',
+        editionYear: 2025,
         status: 'scheduled',
         discCoverUrl: null,
         articleUrl: null,
@@ -202,6 +224,7 @@ describe('TopsService', () => {
         'id',
         'title',
         'date',
+        'editionYear',
         'status',
         'discCoverUrl',
         'articleUrl',
@@ -244,6 +267,7 @@ describe('TopsService', () => {
         id: top.id,
         title: top.title,
         date: '2026-01-01',
+        editionYear: 2026,
         status: 'published',
         discCoverUrl: null,
         articleUrl: null,
@@ -256,6 +280,7 @@ describe('TopsService', () => {
   it('reveals scheduled tops automatically at midnight in Europe/Madrid without database writes', async () => {
     const futureTop = makeTop({
       date: '2026-06-03',
+      editionYear: 2025,
       title: 'Secret title',
       articleUrl: 'https://riffvalley.es/secret',
       instagramUrl: 'https://instagram.com/reel/secret',
@@ -266,12 +291,13 @@ describe('TopsService', () => {
 
     jest.useFakeTimers().setSystemTime(new Date('2026-06-02T21:59:59Z'));
     const scheduled = await service.findAllPublic({
-      year: 2026,
+      year: 2025,
     } as FindPublicTopsQueryDto);
     expect(scheduled).toEqual([
       {
         id,
         date: '2026-06-03',
+        editionYear: 2025,
         status: 'scheduled',
         title: null,
         discCoverUrl: null,
@@ -284,12 +310,13 @@ describe('TopsService', () => {
 
     jest.setSystemTime(new Date('2026-06-02T22:00:00Z'));
     const published = await service.findAllPublic({
-      year: 2026,
+      year: 2025,
     } as FindPublicTopsQueryDto);
     expect(published[0]).toEqual({
       id,
       title: 'Secret title',
       date: '2026-06-03',
+      editionYear: 2025,
       status: 'published',
       discCoverUrl: 'cover.jpg',
       articleUrl: 'https://riffvalley.es/secret',
@@ -398,12 +425,12 @@ describe('TopsService', () => {
   afterEach(() => jest.useRealTimers());
 
   it('rejects out-of-range years with 400', async () => {
-    await expect(service.findAll({ year: '0000' })).rejects.toBeInstanceOf(
+    await expect(service.findAll({ year: '2019' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    await expect(service.findAll({ year: '10000' })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(
+      service.findAll({ year: String(currentMadridYear() + 1) }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('updates only supplied fields, including clearing links and changing publication', async () => {
@@ -412,11 +439,15 @@ describe('TopsService', () => {
     tops.update.mockResolvedValue({ affected: 1 });
     configureDetailQuery(top);
 
-    await service.update(id, { articleUrl: null, isPublished: true });
+    await service.update(id, {
+      editionYear: 2025,
+      articleUrl: null,
+      isPublished: true,
+    });
 
     expect(tops.update).toHaveBeenCalledWith(
       { id },
-      { articleUrl: null, isPublished: true },
+      { editionYear: 2025, articleUrl: null, isPublished: true },
     );
   });
 

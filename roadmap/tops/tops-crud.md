@@ -215,26 +215,26 @@ Todos los endpoints requieren `@Auth(ValidRoles.riffvalley)` y JWT válido. La j
 
 | Método y ruta          | Respuesta de éxito | Comportamiento                                                   |
 | ---------------------- | -----------------: | ---------------------------------------------------------------- | -------------------------------------- |
-| `GET /api/tops`        |       200, arreglo | Incluye todos los registros; filtros opcionales `year`, `isPublished=true | false`, `q`; orden `date ASC, id ASC`. |
+| `GET /api/tops`        |       200, arreglo | Incluye todos los registros; filtros opcionales `year` (edición), `isPublished=true | false`, `q`; orden `date ASC, id ASC`. |
 | `GET /api/tops/:id`    |        200, objeto | UUID con `ParseUUIDPipe`; 404 si no existe.                      |
-| `POST /api/tops`       |        201, objeto | Crea siempre con `isPublished: false`.                           |
+| `POST /api/tops`       |        201, objeto | Requiere `title`, `discId`, `editionYear` y `date`; crea siempre con `isPublished: false`. |
 | `PATCH /api/tops/:id`  |        200, objeto | Cambia campos enviados, incluida la confirmación interna `isPublished`; 404 si no existe. |
 | `DELETE /api/tops/:id` |    204, sin cuerpo | 404 si no existe; elimina el registro y solicita limpieza de su portada en R2. |
 
-El objeto administrativo contiene `id`, `title`, `date` (`YYYY-MM-DD`), `status` (derivado de la fecha editorial), `discId`, `disc` (`id`, `name`, `artistName`, `image`), `articleUrl`, `instagramUrl`, `isPublished` (confirmación editorial interna), `createdAt` y `updatedAt`. No contiene `coverKey`, relaciones completas del catálogo ni datos internos del disco/artista. `disc.image` es la portada del disco existente y puede ser `null`.
+El objeto administrativo contiene `id`, `title`, `date` (`YYYY-MM-DD`), `editionYear`, `status` (derivado de la fecha editorial), `discId`, `disc` (`id`, `name`, `artistName`, `image`), `articleUrl`, `instagramUrl`, `isPublished` (confirmación editorial interna), `createdAt` y `updatedAt`. No contiene `coverKey`, relaciones completas del catálogo ni datos internos del disco/artista. `disc.image` es la portada del disco existente y puede ser `null`.
 
 ### DTO y validación
 
-- Creación exige `title` no vacío tras trim, `discId` UUID, y `date` calendario estricto `YYYY-MM-DD`; la existencia del disco se comprueba en el servicio. No se convierte la fecha a timestamp.
+- Creación exige `title` no vacío tras trim, `discId` UUID, `editionYear` entero entre 2020 y el año actual de Madrid, y `date` calendario estricto `YYYY-MM-DD`; la existencia del disco se comprueba en el servicio. No se convierte la fecha a timestamp ni se deriva el año de edición de ella.
 - `articleUrl` e `instagramUrl` son independientes, opcionales, admiten `null` y se normalizan con trim; cadena vacía o espacios se convierten en `null`.
 - El artículo debe ser URL absoluta HTTP/HTTPS con host `riffvalley.es` o subdominio. Instagram requiere URL absoluta HTTP/HTTPS con host `instagram.com` o subdominio. No se consulta ni recupera el recurso externo.
 - Enlaces de más de 500 caracteres se rechazan. El DTO global usa whitelist estricta: campos desconocidos, incluido `coverKey`, `id` y timestamps, producen 400.
-- PATCH valida las propiedades presentes. La omisión conserva el valor actual; los enlaces permiten `null` para borrarlos; `title`, `discId` y `date` no admiten `null`; `isPublished` requiere booleano real, sin conversión de texto.
+- PATCH valida las propiedades presentes. La omisión conserva el valor actual; `editionYear` puede cambiarse explícitamente; los enlaces permiten `null` para borrarlos; `title`, `discId`, `editionYear` y `date` no admiten `null`; `isPublished` requiere booleano real, sin conversión de texto.
 - El cambio de confirmación interna no exige artículo ni enlace de Instagram y no modifica la publicación pública automática.
 
 ### Consultas, borrado y arquitectura
 
-El filtro de año usa `[YYYY-01-01, (YYYY+1)-01-01)`, sin columna derivada ni índice nuevo. `isPublished` solo acepta literales `true` y `false`; `q` busca en título con `ILIKE`. No se añade paginación: el volumen de Tops previsto no demuestra necesidad y el contrato permanece simple. La consulta usa joins y selección explícita de disco y artista, evitando las colecciones eager de `Disc` y evitando N+1.
+El filtro `year` compara el entero `editionYear`. `isPublished` solo acepta literales `true` y `false`; `q` busca en título con `ILIKE`. No se añade paginación: el volumen de Tops previsto no demuestra necesidad y el contrato permanece simple. La consulta usa joins y selección explícita de disco y artista, evitando las colecciones eager de `Disc` y evitando N+1.
 
 En TOP-B03 el borrado físico de un Top con coverKey no nulo devolvía 409 como salvaguarda temporal. TOP-B04 sustituye esa protección por eliminación condicional del registro y limpieza posterior de R2. La historia de contratos de TOP-B03 se conserva en esta sección; el ciclo nuevo se documenta más abajo.
 
@@ -310,17 +310,17 @@ El servicio registra fallos de subida, escritura posterior a subida, compensaci�
 
 Se implementa un único GET anónimo: `GET /api/tops/public?year=YYYY`. Responde 200 con un arreglo JSON; año sin resultados produce `[]`. No hay rutas públicas de escritura, paginación ni parámetros para plugins. La ruta recupera todos los tops del año solicitado, sin filtrar por `isPublished`.
 
-El DTO transforma únicamente una cadena de cuatro dígitos en año numérico y la valida entre 0001 y 9999. Se rechazan año ausente, vacío, corto/largo, decimal, negativo, fecha completa, no numérico, array y rango fuera del límite. El ValidationPipe global con whitelist estricta rechaza propiedades desconocidas.
+El DTO transforma únicamente una cadena de cuatro dígitos en año numérico y la valida entre 2020 y el año actual de Madrid. Se rechazan año ausente, vacío, corto/largo, decimal, negativo, fecha completa, no numérico, array y rango fuera del límite. El ValidationPipe global con whitelist estricta rechaza propiedades desconocidas.
 
 La ruta GET /public se registra antes de GET /:id; la prueba HTTP confirma que no se interpreta como UUID ni requiere autenticación. Los endpoints administrativos conservan sus decoradores y roles.
 
 ### Consulta y contrato
 
-La consulta selecciona Top.id/title/date/articleUrl/instagramUrl/coverKey y Disc.id/image. Aplica en PostgreSQL `date >= YYYY-01-01` y `date < (YYYY+1)-01-01`; ordena por `date ASC, id ASC`. Disc se carga con un único join; R2 resuelve cada URL de forma síncrona desde la key y no realiza llamadas de red. TypeORM conserva `date` como string `YYYY-MM-DD`.
+La consulta selecciona Top.id/title/date/editionYear/articleUrl/instagramUrl/coverKey y Disc.id/image. Filtra por `editionYear = year` y ordena por `date ASC, id ASC`. Disc se carga con un único join; R2 resuelve cada URL de forma síncrona desde la key y no realiza llamadas de red. TypeORM conserva `date` como string `YYYY-MM-DD`.
 
 `date` determina la publicación automática; `isPublished` conserva su valor persistido y es una confirmación editorial interna gestionada desde el CRUD. No condiciona la visibilidad pública. Para cada petición, el servicio calcula el día actual de calendario en `Europe/Madrid` y deriva `status` exclusivamente de `date`, sin persistirlo: una fecha posterior al día local equivale a `scheduled`; una fecha igual o anterior equivale a `published`. La publicación se hace efectiva desde las 00:00 de la fecha indicada en Madrid. Las fechas persistidas se comparan como strings de calendario; no se convierten a timestamps ni dependen de la zona horaria del proceso o PostgreSQL. Las cuatro combinaciones de fecha futura/alcanzada e `isPublished` true/false mantienen visibilidad y estado idénticos según la fecha.
 
-El DTO público contiene exactamente `id`, `title`, `date`, `status`, `discCoverUrl`, `articleUrl`, `instagramUrl` y `reelCoverUrl`. Para un top programado, `id`, `date` y `status: scheduled` se conservan; `title` y todas las URLs son `null`, de modo que no se filtran disco, artista, redactor, enlaces ni portadas antes del lanzamiento. Para uno publicado se devuelven sus datos y los opcionales ausentes como `null`. El mapper no serializa entidades completas ni `coverKey`, `discId`, `isPublished` o timestamps. La consulta no exige enlaces ni portadas. Las respuestas administrativas mantienen `isPublished` y añaden el mismo `status` derivado exclusivamente de `date`; la confirmación interna y el calendario son indicadores independientes.
+El DTO público contiene `id`, `title`, `date`, `editionYear`, `status`, `discCoverUrl`, `articleUrl`, `instagramUrl` y `reelCoverUrl`. Para un top programado, `id`, `date`, `editionYear` y `status: scheduled` se conservan; `title` y todas las URLs son `null`, de modo que no se filtran disco, artista, redactor, enlaces ni portadas antes del lanzamiento. Para uno publicado se devuelven sus datos y los opcionales ausentes como `null`. El mapper no serializa entidades completas ni `coverKey`, `discId`, `isPublished` o timestamps. La consulta no exige enlaces ni portadas. Las respuestas administrativas mantienen `isPublished` y añaden el mismo `status` derivado exclusivamente de `date`; la confirmación interna y el calendario son indicadores independientes.
 
 El día editorial se obtiene una vez al inicio de cada consulta mediante `Intl.DateTimeFormat` con la zona IANA `Europe/Madrid`. El reloj del proceso solo se usa como instante actual para calcular ese día; no se escribe el cambio de estado en PostgreSQL. Leer el endpoint después de la medianoche local devuelve automáticamente el estado actualizado. La actualización o deshabilitación desde el CRUD sigue usando sus campos persistidos y afecta inmediatamente a consultas posteriores.
 
@@ -383,10 +383,10 @@ Todas las rutas administrativas requieren JWT y `@Auth(ValidRoles.riffvalley)`; 
 
 | Método y ruta | Éxito | Uso |
 | --- | --- | --- |
-| `GET /api/tops?year=YYYY&isPublished=true&q=texto` | `200`, arreglo | Filtros opcionales: `year`, `isPublished` (`true`/`false`) y `q`; orden `date ASC, id ASC`. TOP-F debe cargar por año con este filtro. |
+| `GET /api/tops?year=YYYY&isPublished=true&q=texto` | `200`, arreglo | Filtros opcionales: `year` (año de edición), `isPublished` (`true`/`false`) y `q`; orden `date ASC, id ASC`. TOP-F debe cargar por año de edición con este filtro. |
 | `GET /api/tops/:id` | `200`, objeto | Detalle por UUID. |
-| `POST /api/tops` | `201`, objeto | Crear con `title`, `discId`, `date`; enlaces opcionales. Se crea `isPublished: false`. |
-| `PATCH /api/tops/:id` | `200`, objeto | Actualización parcial: `title`, `discId`, `date`, enlaces e `isPublished`. |
+| `POST /api/tops` | `201`, objeto | Crear con `title`, `discId`, `editionYear` y `date`; enlaces opcionales. Se crea `isPublished: false`. |
+| `PATCH /api/tops/:id` | `200`, objeto | Actualización parcial: `title`, `discId`, `editionYear`, `date`, enlaces e `isPublished`. |
 | `PUT /api/tops/:id/cover` | `200`, objeto | Subir o sustituir portada multipart en el campo `file`. |
 | `DELETE /api/tops/:id/cover` | `200`, objeto | Retirar portada, idempotente si ya es nula. |
 | `DELETE /api/tops/:id` | `204`, sin cuerpo | Eliminar Top; la limpieza R2 es best-effort. |
@@ -397,13 +397,14 @@ Ejemplo de creación:
 {
   "title": "Top de marzo",
   "discId": "00000000-0000-4000-8000-000000000001",
+  "editionYear": 2025,
   "date": "2027-03-15",
   "articleUrl": null,
   "instagramUrl": null
 }
 ```
 
-Los enlaces pueden omitirse, ser `null` o ser cadenas vacías para limpiarlos; las cadenas vacías se normalizan a `null`. El PATCH permite cambiar el disco y la fecha, limpiar enlaces enviando `null`, y modificar el booleano `isPublished`. Este último es confirmación interna y solo se filtra en administración; no determina estado ni visibilidad pública. La respuesta administrativa incluye `status` derivado por fecha, `disc: { id, name, artistName, image }`, `discId`, enlaces, `reelCoverUrl`, `isPublished` y timestamps. `disc.image` es la portada del disco y ambos campos de URL opcionales son `null` cuando faltan. Nunca se devuelve `coverKey`.
+`editionYear` es obligatorio al crear y admite enteros desde 2020 hasta el año actual en `Europe/Madrid`; PATCH permite cambiarlo explícitamente. No se deriva de `date`, y ambos años pueden ser distintos. `date` continúa siendo una fecha real de calendario `YYYY-MM-DD` y representa la fecha prevista/real de publicación. El filtro `year` de `GET /api/tops` ahora compara `editionYear`. Los enlaces pueden omitirse, ser `null` o ser cadenas vacías para limpiarlos; las cadenas vacías se normalizan a `null`. El PATCH permite cambiar el disco y la fecha, limpiar enlaces enviando `null`, y modificar el booleano `isPublished`. Este último es confirmación interna y solo se filtra en administración; no determina estado ni visibilidad pública. La respuesta administrativa incluye `editionYear`, `status` derivado por fecha, `disc: { id, name, artistName, image }`, `discId`, enlaces, `reelCoverUrl`, `isPublished` y timestamps. `disc.image` es la portada del disco y ambos campos de URL opcionales son `null` cuando faltan. Nunca se devuelve `coverKey`.
 
 `coverKey` no forma parte de ningún DTO de entrada. `ValidationPipe` rechaza propiedades desconocidas, incluido `coverKey`. Las fechas deben ser fechas reales en formato `YYYY-MM-DD`; los IDs se validan como UUID. Los enlaces admiten HTTP/HTTPS solo para `riffvalley.es` y sus subdominios en `articleUrl`, e `instagram.com` y sus subdominios en `instagramUrl`. Multipart acepta JPEG, PNG o WebP hasta 2 MiB. La firma binaria se comprueba contra el MIME declarado, pero no se decodifica ni valida por completo la imagen.
 
@@ -413,9 +414,9 @@ La respuesta típica incluye `status: "scheduled" | "published"`. Un registro no
 
 ### Contrato WordPress definitivo para TOP-W
 
-Endpoint anónimo: `GET /api/tops/public?year=YYYY`. `year` es obligatorio y acepta exactamente cuatro dígitos entre `0001` y `9999`; un año válido sin registros devuelve `[]`. Parámetros desconocidos, ausentes o inválidos producen `400`. Los registros se ordenan por `date ASC, id ASC` y las fechas son cadenas `YYYY-MM-DD`, sin desplazamiento horario.
+Endpoint anónimo: `GET /api/tops/public?year=YYYY`. `year` es obligatorio, representa el año de edición y acepta exactamente cuatro dígitos entre 2020 y el año actual en `Europe/Madrid`; un año válido sin registros devuelve `[]`. El endpoint filtra por `editionYear`. Parámetros desconocidos, ausentes o inválidos producen `400`. Los registros se ordenan por `date ASC, id ASC` y las fechas son cadenas `YYYY-MM-DD`, sin desplazamiento horario.
 
-Cada objeto contiene exactamente `id`, `title`, `date`, `status`, `discCoverUrl`, `articleUrl`, `instagramUrl` y `reelCoverUrl`. Los valores opcionales ausentes se devuelven como `null`. Para `scheduled`, `id`, `date` y `status` se conservan; `title` y todas las URLs quedan en `null`. Para `published`, título y enlaces disponibles se muestran, junto con la portada del disco y la portada del reel si existen. No se devuelven `discId`, `coverKey`, `isPublished` ni timestamps.
+Cada objeto contiene `id`, `title`, `date`, `editionYear`, `status`, `discCoverUrl`, `articleUrl`, `instagramUrl` y `reelCoverUrl`. `editionYear` siempre identifica el año editorial solicitado, aunque el año de `date` sea distinto. Los valores opcionales ausentes se devuelven como `null`. Para `scheduled`, `id`, `date`, `editionYear` y `status` se conservan; `title` y todas las URLs quedan en `null`. Para `published`, título y enlaces disponibles se muestran, junto con la portada del disco y la portada del reel si existen. No se devuelven `discId`, `coverKey`, `isPublished` ni timestamps.
 
 La fecha editorial se evalúa en `Europe/Madrid`: una fecha futura es `scheduled`; la fecha actual o pasada es `published` desde las 00:00 de ese día local. El endpoint no escribe para efectuar la transición y `isPublished` no participa en el filtro ni en el estado. Las cuatro combinaciones de fecha y confirmación interna se comportan solo según la fecha.
 

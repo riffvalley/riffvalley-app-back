@@ -1,5 +1,6 @@
 import {
   Column,
+  Check,
   CreateDateColumn,
   Entity,
   JoinColumn,
@@ -10,6 +11,7 @@ import {
 import { Disc } from '../../../catalog/discs/entities/disc.entity';
 
 @Entity('tops')
+@Check('CHK_tops_editionYear', '"editionYear" BETWEEN 2020 AND 9999')
 export class Top {
   @PrimaryGeneratedColumn('uuid', {
     primaryKeyConstraintName: 'PK_tops',
@@ -40,6 +42,9 @@ export class Top {
   /** PostgreSQL DATE is represented as YYYY-MM-DD, without timezone conversion. */
   @Column({ type: 'date' })
   date: string;
+
+  @Column({ type: 'integer' })
+  editionYear: number;
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   instagramUrl: string | null;

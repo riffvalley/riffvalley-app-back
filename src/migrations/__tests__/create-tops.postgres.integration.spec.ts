@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, QueryRunner } from 'typeorm';
 import { Top } from '../../editorial/tops/entities/top.entity';
 import { CreateTops1797224206234 } from '../1797224206234-CreateTops';
+import { AddTopEditionYear1797300000000 } from '../1797300000000-AddTopEditionYear';
 
 const integrationUrl = process.env.TOPS_B02_PG_INTEGRATION_TEST_URL;
 const describePostgres = integrationUrl ? describe : describe.skip;
@@ -77,6 +78,13 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
     await new CreateTops1797224206234().up(queryRunner);
 
     const runner = requiredQueryRunner(queryRunner);
+    const legacyDiscId = randomUUID();
+    await runner.query('INSERT INTO "disc" ("id") VALUES ($1)', [legacyDiscId]);
+    await runner.query(
+      'INSERT INTO "tops" ("title", "discId", "date") VALUES ($1, $2, $3)',
+      ['Legacy annual record', legacyDiscId, '2025-03-08'],
+    );
+
     const migratedColumns = (await runner.query(
       `SELECT column_name, data_type, is_nullable, character_maximum_length
        FROM information_schema.columns
@@ -152,6 +160,13 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
       },
     ]);
 
+    await new AddTopEditionYear1797300000000().up(runner);
+    const backfilledYear = (await runner.query(
+      'SELECT "editionYear" FROM "tops" WHERE "title" = $1',
+      ['Legacy annual record'],
+    )) as Array<{ editionYear: number }>;
+    expect(backfilledYear).toEqual([{ editionYear: 2025 }]);
+
     const defaults = (await runner.query(
       `SELECT column_name, column_default
        FROM information_schema.columns
@@ -202,6 +217,7 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
         title: 'Annual record',
         discId,
         date: '2026-03-08',
+        editionYear: 2026,
       }),
     );
 
@@ -214,11 +230,12 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
     const hydratedTop = await repository.findOneBy({ id: savedTop.id });
     expect(hydratedTop).toMatchObject({
       date: '2026-03-08',
+      editionYear: 2026,
       isPublished: false,
     });
 
     const topRows = (await runner.query(
-      `SELECT "id", "title", "discId",
+      `SELECT "id", "title", "discId", "editionYear",
          to_char("date", 'YYYY-MM-DD') AS "date",
          "articleUrl", "instagramUrl", "coverKey", "isPublished"
        FROM "tops" WHERE "id" = $1`,
@@ -227,6 +244,7 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
       id: string;
       title: string;
       discId: string;
+      editionYear: number;
       date: string;
       articleUrl: string | null;
       instagramUrl: string | null;
@@ -239,6 +257,7 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
         id: savedTop.id,
         title: 'Annual record',
         discId,
+        editionYear: 2026,
         date: '2026-03-08',
         articleUrl: null,
         instagramUrl: null,
@@ -249,9 +268,9 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
 
     await expect(
       runner.query(
-        `INSERT INTO "tops" ("id", "title", "discId", "date")
-         VALUES ($1, $2, $3, $4)`,
-        [randomUUID(), 'Missing disc', randomUUID(), '2026-03-08'],
+        `INSERT INTO "tops" ("id", "title", "discId", "date", "editionYear")
+         VALUES ($1, $2, $3, $4, $5)`,
+        [randomUUID(), 'Missing disc', randomUUID(), '2026-03-08', 2026],
       ),
     ).rejects.toMatchObject({ code: '23503' });
 
@@ -266,6 +285,7 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
     )) as Array<{ id: string }>;
     expect(survivingDiscs).toEqual([{ id: discId }]);
 
+    await new AddTopEditionYear1797300000000().down(runner);
     await migration.down(runner);
     const afterRollback = (await runner.query(
       `SELECT table_name FROM information_schema.tables
@@ -281,6 +301,7 @@ describePostgres('Create Tops PostgreSQL migration integration', () => {
     expect(preservedDiscs).toEqual([{ id: discId }]);
 
     await migration.up(runner);
+    await new AddTopEditionYear1797300000000().up(runner);
     const afterReapply = (await runner.query(
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = $1 AND table_name = 'tops'`,

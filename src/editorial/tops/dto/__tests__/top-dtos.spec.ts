@@ -5,11 +5,13 @@ import { CreateTopDto } from '../create-top.dto';
 import { FindTopsQueryDto } from '../find-tops-query.dto';
 import { FindPublicTopsQueryDto } from '../find-public-tops-query.dto';
 import { UpdateTopDto } from '../update-top.dto';
+import { currentMadridYear } from '../edition-year.validator';
 
 const discId = '00000000-0000-4000-8000-000000000001';
 const validCreate = {
   title: '  Top de prueba  ',
   discId,
+  editionYear: 2025,
   date: '2026-02-28',
 };
 
@@ -28,6 +30,30 @@ describe('Top DTO validation', () => {
     expect(await validate(instance)).toHaveLength(0);
     expect(instance.title).toBe('Top de prueba');
     expect(instance.date).toBe('2026-02-28');
+    expect(instance.editionYear).toBe(2025);
+  });
+
+  it('requires an integer edition year from 2020 through the current Madrid year', async () => {
+    expect(await errorsFor(CreateTopDto, validCreate)).toHaveLength(0);
+    const futureYear = currentMadridYear() + 1;
+    for (const editionYear of [
+      2019,
+      futureYear,
+      2026.5,
+      '2026',
+      null,
+      undefined,
+    ]) {
+      expect(
+        await errorsFor(CreateTopDto, { ...validCreate, editionYear }),
+      ).toContain('isEditionYear');
+    }
+    expect(await errorsFor(UpdateTopDto, { editionYear: 2025 })).toHaveLength(
+      0,
+    );
+    expect(await errorsFor(UpdateTopDto, { editionYear: 2019 })).toContain(
+      'isEditionYear',
+    );
   });
 
   it.each(['', '   '])('rejects empty titles (%j)', async (title) => {
@@ -154,7 +180,7 @@ describe('Top DTO validation', () => {
     );
   });
 
-  it('transforms and validates only four-digit public years in range 0001–9999', async () => {
+  it('transforms and validates four-digit public edition years from 2020 through the current Madrid year', async () => {
     const valid = plainToInstance(FindPublicTopsQueryDto, { year: '2026' });
     expect(await validate(valid)).toHaveLength(0);
     expect(valid.year).toBe(2026);
@@ -167,18 +193,13 @@ describe('Top DTO validation', () => {
       '-026',
       '2026-01-01',
       'abcd',
-      '0000',
+      '2019',
+      String(currentMadridYear() + 1),
       ['2026'],
     ]) {
       expect(
         await errorsFor(FindPublicTopsQueryDto, { year }),
       ).not.toHaveLength(0);
     }
-
-    const lastFourDigitYear = plainToInstance(FindPublicTopsQueryDto, {
-      year: '9999',
-    });
-    expect(await validate(lastFourDigitYear)).toHaveLength(0);
-    expect(lastFourDigitYear.year).toBe(9999);
   });
 });

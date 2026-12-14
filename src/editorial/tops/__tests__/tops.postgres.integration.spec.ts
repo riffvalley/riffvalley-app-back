@@ -66,7 +66,7 @@ describePostgres('Tops PostgreSQL service integration', () => {
       'CREATE TABLE "disc" ("id" uuid PRIMARY KEY, "name" varchar(100) NOT NULL, "image" text, "artistId" uuid REFERENCES "artist"("id"))',
     );
     await dataSource.query(
-      'CREATE TABLE "tops" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "title" text NOT NULL, "discId" uuid NOT NULL, "articleUrl" varchar(500), "date" date NOT NULL, "instagramUrl" varchar(500), "coverKey" varchar(1024), "isPublished" boolean NOT NULL DEFAULT false, "createdAt" timestamptz NOT NULL DEFAULT now(), "updatedAt" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "PK_tops" PRIMARY KEY ("id"), CONSTRAINT "FK_tops_disc" FOREIGN KEY ("discId") REFERENCES "disc"("id") ON DELETE NO ACTION ON UPDATE NO ACTION)',
+      'CREATE TABLE "tops" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "title" text NOT NULL, "discId" uuid NOT NULL, "articleUrl" varchar(500), "date" date NOT NULL, "editionYear" integer NOT NULL CHECK ("editionYear" BETWEEN 2020 AND 9999), "instagramUrl" varchar(500), "coverKey" varchar(1024), "isPublished" boolean NOT NULL DEFAULT false, "createdAt" timestamptz NOT NULL DEFAULT now(), "updatedAt" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "PK_tops" PRIMARY KEY ("id"), CONSTRAINT "FK_tops_disc" FOREIGN KEY ("discId") REFERENCES "disc"("id") ON DELETE NO ACTION ON UPDATE NO ACTION)',
     );
 
     artistId = randomUUID();
@@ -126,16 +126,19 @@ describePostgres('Tops PostgreSQL service integration', () => {
       title: 'Spring top',
       discId,
       date: '2026-04-02',
+      editionYear: 2026,
     });
     const second = await service.create({
       title: 'Autumn top',
       discId: secondDiscId,
       date: '2026-04-02',
+      editionYear: 2026,
     });
     const old = await service.create({
       title: 'Spring archive',
       discId,
       date: '2025-12-31',
+      editionYear: 2025,
     });
 
     expect(await service.findOne(first.id)).toMatchObject({
@@ -154,6 +157,7 @@ describePostgres('Tops PostgreSQL service integration', () => {
     await service.update(first.id, {
       discId: secondDiscId,
       date: '2026-04-03',
+      editionYear: 2025,
       articleUrl: 'https://riffvalley.es/story',
       instagramUrl: 'https://instagram.com/reel/one',
       isPublished: true,
@@ -200,12 +204,14 @@ describePostgres('Tops PostgreSQL service integration', () => {
       title: 'Today top',
       discId,
       date: now,
+      editionYear: year,
     });
     await service.update(todayTop.id, { isPublished: false });
     const confirmedToday = await service.create({
       title: 'Confirmed today',
       discId,
       date: now,
+      editionYear: year,
     });
     await service.update(confirmedToday.id, { isPublished: true });
     const tomorrow = new Date(`${now}T12:00:00Z`);
@@ -215,6 +221,7 @@ describePostgres('Tops PostgreSQL service integration', () => {
       title: 'Secret top',
       discId,
       date: tomorrowDate,
+      editionYear: year,
       articleUrl: 'https://riffvalley.es/secret',
       instagramUrl: 'https://instagram.com/reel/secret',
     });
@@ -223,6 +230,7 @@ describePostgres('Tops PostgreSQL service integration', () => {
       title: 'Unconfirmed future',
       discId,
       date: tomorrowDate,
+      editionYear: year,
     });
     await service.update(unconfirmedTomorrow.id, { isPublished: false });
 
@@ -261,6 +269,7 @@ describePostgres('Tops PostgreSQL service integration', () => {
           id,
           title: null,
           date: tomorrowDate,
+          editionYear: year,
           status: 'scheduled',
           discCoverUrl: null,
           articleUrl: null,
@@ -286,7 +295,6 @@ describePostgres('Tops PostgreSQL service integration', () => {
           ].includes(id),
       ),
     ).toBe(true);
-    expect(await service.findAllPublic({ year: 9999 })).toEqual([]);
     expect(Number(month)).toBeGreaterThanOrEqual(1);
     expect(Number(day)).toBeGreaterThanOrEqual(1);
   });
@@ -296,6 +304,7 @@ describePostgres('Tops PostgreSQL service integration', () => {
       title: 'Concurrent top',
       discId,
       date: '2026-04-02',
+      editionYear: 2026,
     });
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
     const initialFile = {
@@ -380,6 +389,7 @@ describePostgres('Tops PostgreSQL service integration', () => {
       title: 'Removal race',
       discId,
       date: '2026-04-02',
+      editionYear: 2026,
     });
     const oldKey = `tops/reels/${top.id}/old.webp`;
     await dataSource
@@ -444,12 +454,13 @@ describePostgres('Tops PostgreSQL service integration', () => {
     expect(deleteObject).toHaveBeenCalledTimes(3);
   });
 
-  it('compares public annual EXPLAIN ANALYZE plans with and without a date/id index on 50,000 synthetic rows', async () => {
+  it('compares public annual EXPLAIN ANALYZE plans with and without an edition-year index on 50,000 synthetic rows', async () => {
     await dataSource?.query(
       `
-      INSERT INTO "tops" ("title", "discId", "date", "isPublished")
+      INSERT INTO "tops" ("title", "discId", "date", "editionYear", "isPublished")
       SELECT 'Synthetic top ' || series, $1,
         DATE '2021-01-01' + ((series - 1) % 3650)::integer,
+        2021 + ((series - 1) % 10)::integer,
         (series % 2 = 0)
       FROM generate_series(1, 50000) AS series
     `,
@@ -457,12 +468,12 @@ describePostgres('Tops PostgreSQL service integration', () => {
     );
     await dataSource?.query('ANALYZE "tops"');
 
-    const publicQuery = `SELECT top.id, top.title, top.date, top."articleUrl", top."instagramUrl", top."coverKey", disc.id, disc.image FROM tops top LEFT JOIN disc ON disc.id = top."discId" WHERE top.date >= DATE '2026-01-01' AND top.date < DATE '2027-01-01' ORDER BY top.date ASC, top.id ASC`;
+    const publicQuery = `SELECT top.id, top.title, top.date, top."editionYear", top."articleUrl", top."instagramUrl", top."coverKey", disc.id, disc.image FROM tops top LEFT JOIN disc ON disc.id = top."discId" WHERE top."editionYear" = 2026 ORDER BY top.date ASC, top.id ASC`;
     const withoutIndex = await dataSource?.query(
       `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${publicQuery}`,
     );
     await dataSource?.query(
-      'CREATE INDEX "tops_date_id_candidate" ON "tops" ("date", "id")',
+      'CREATE INDEX "tops_edition_year_candidate" ON "tops" ("editionYear", "date", "id")',
     );
     await dataSource?.query('ANALYZE "tops"');
     const withIndex = await dataSource?.query(
@@ -477,6 +488,6 @@ describePostgres('Tops PostgreSQL service integration', () => {
         withDateIdIndex: withIndex,
       }),
     );
-    await dataSource?.query('DROP INDEX "tops_date_id_candidate"');
+    await dataSource?.query('DROP INDEX "tops_edition_year_candidate"');
   });
 });
