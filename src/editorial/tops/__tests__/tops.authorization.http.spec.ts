@@ -46,6 +46,7 @@ describe('Tops administrative HTTP authorization', () => {
     findIdentityById: jest.fn<Promise<User | null>, [string]>(),
   };
   const topsService = {
+    findAvailableYears: jest.fn(),
     findAllPublic: jest.fn(),
     findAll: jest.fn(),
     findOne: jest.fn(),
@@ -99,6 +100,7 @@ describe('Tops administrative HTTP authorization', () => {
       userFor(id as ValidRoles),
     );
     topsService.findAll.mockResolvedValue([topView]);
+    topsService.findAvailableYears.mockResolvedValue([]);
     topsService.findAllPublic.mockResolvedValue([]);
     topsService.findOne.mockResolvedValue(topView);
     topsService.create.mockResolvedValue(topView);
@@ -298,6 +300,34 @@ describe('Tops administrative HTTP authorization', () => {
       .get('/api/tops/' + topId)
       .expect(401);
     await request(app.getHttpServer()).post('/api/tops/public').expect(404);
+  });
+
+  it('serves available edition years anonymously as a bare array of integers without colliding with existing routes', async () => {
+    topsService.findAvailableYears.mockResolvedValue([2026, 2025, 2023]);
+
+    await request(app.getHttpServer())
+      .get('/api/tops/public/years')
+      .expect(200)
+      .expect('Content-Type', /json/)
+      .expect((response) => expect(response.body).toEqual([2026, 2025, 2023]));
+
+    expect(topsService.findAvailableYears).toHaveBeenCalledTimes(1);
+    expect(topsService.findAllPublic).not.toHaveBeenCalled();
+    expect(topsService.findOne).not.toHaveBeenCalled();
+
+    topsService.findAvailableYears.mockResolvedValue([]);
+    await request(app.getHttpServer())
+      .get('/api/tops/public/years')
+      .expect(200)
+      .expect((response) => expect(response.body).toEqual([]));
+
+    await request(app.getHttpServer())
+      .get('/api/tops/public?year=2026')
+      .expect(200);
+    await request(app.getHttpServer()).get(`/api/tops/${topId}`).expect(401);
+    await request(app.getHttpServer())
+      .put(`/api/tops/${topId}/cover`)
+      .expect(401);
   });
 
   function call(

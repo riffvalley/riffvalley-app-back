@@ -416,6 +416,8 @@ La respuesta típica incluye `status: "scheduled" | "published"`. Un registro no
 
 Endpoint anónimo: `GET /api/tops/public?year=YYYY`. `year` es obligatorio, representa el año de edición y acepta exactamente cuatro dígitos entre 2020 y el año actual en `Europe/Madrid`; un año válido sin registros devuelve `[]`. El endpoint filtra por `editionYear`. Parámetros desconocidos, ausentes o inválidos producen `400`. Los registros se ordenan por `date ASC, id ASC` y las fechas son cadenas `YYYY-MM-DD`, sin desplazamiento horario.
 
+El selector puede consultar primero `GET /api/tops/public/years`, también anónimo y sin parámetros. Devuelve directamente un arreglo JSON de valores `editionYear` enteros, únicos y ordenados de mayor a menor, por ejemplo `[2026, 2025, 2023, 2020]`; si no hay Tops devuelve `[]`. Incluye cualquier fila registrada aunque esté programada o no confirmada (`isPublished=false`). Al usar el mismo campo que `GET /api/tops/public?year=YYYY`, cada opción corresponde a la edición consultada por el endpoint anual. Cambiar solo `date` no modifica las opciones; cambiar `editionYear` o eliminar el último Top de una edición sí. La lectura no incluye detalles editoriales, cuenta únicamente con una consulta SQL, no usa entidades completas ni relaciones y no requiere migración. Los plugins de WordPress usarán esta ruta para poblar opciones y el endpoint anual para cargar los Tops seleccionados; la caché, si se añade, pertenece a WordPress.
+
 Cada objeto contiene `id`, `title`, `date`, `editionYear`, `status`, `discCoverUrl`, `articleUrl`, `instagramUrl` y `reelCoverUrl`. `editionYear` siempre identifica el año editorial solicitado, aunque el año de `date` sea distinto. Los valores opcionales ausentes se devuelven como `null`. Para `scheduled`, `id`, `date`, `editionYear` y `status` se conservan; `title` y todas las URLs quedan en `null`. Para `published`, título y enlaces disponibles se muestran, junto con la portada del disco y la portada del reel si existen. No se devuelven `discId`, `coverKey`, `isPublished` ni timestamps.
 
 La fecha editorial se evalúa en `Europe/Madrid`: una fecha futura es `scheduled`; la fecha actual o pasada es `published` desde las 00:00 de ese día local. El endpoint no escribe para efectuar la transición y `isPublished` no participa en el filtro ni en el estado. Las cuatro combinaciones de fecha y confirmación interna se comportan solo según la fecha.
@@ -436,6 +438,45 @@ La fecha editorial se evalúa en `Europe/Madrid`: una fecha futura es `scheduled
 - Se retiraron referencias de documentación y tests que llamaban borrador al registro con `isPublished=false`, ya que no es privado. La protección temporal de borrado por `coverKey` solo permanece como antecedente histórico; el comportamiento vigente es borrar Top y limpiar R2 después.
 - Seguridad revisada: todas las mutaciones y lecturas administrativas llevan rol; el GET público no requiere autenticación y no colisiona con `/:id`; UUID, fecha, URLs, parámetros desconocidos y upload están validados; no hay rutas públicas adicionales del módulo; las firmas no equivalen a decodificación completa. El código no registra credenciales.
 - No se añade índice, worker, cola, cron, caché backend, Redis, dependencia ni endpoint alternativo. No se cambia configuración CORS ni esquema fuera de la migración ya aprobada.
+
+## 17. TOP-B07 — Endpoint público de años disponibles
+
+**Estado TOP-B07: EN REVISIÓN.** Esta ampliación permite que los plugins de WordPress presenten un selector basado en los años que ya tienen Tops registrados, sin pedir el listado anual para cada año desde 2020. No reabre TOP-B01–TOP-B06 ni inicia el desarrollo de plugins.
+
+La ruta añadida es `GET /api/tops/public/years`, sin autenticación ni parámetros, con respuesta `200` y un array JSON directo de números enteros. Durante la revisión se detectó que la primera implementación extraía el año de `date`, mientras el endpoint anual filtra por `editionYear`. Se corrigió para que ambos utilicen `editionYear`. El servicio usa QueryBuilder y una sola consulta, conceptualmente:
+
+```sql
+SELECT DISTINCT "editionYear"
+FROM tops
+ORDER BY "editionYear" DESC;
+```
+
+`editionYear` determina la edición anual del Top. `date` representa exclusivamente la fecha de publicación: puede pertenecer a otro año y determina el estado público programado/publicado. `isPublished` es una confirmación editorial interna; no filtra la lista pública ni sustituye al estado derivado de `date`. Cambiar solo `date` conserva el año disponible; cambiar `editionYear` lo actualiza; eliminar el último Top de una edición la retira. La lista no filtra por `isPublished`, estado ni integridad editorial; no devuelve metadatos ni datos de Tops. El endpoint anual conserva su comportamiento y filtra por `editionYear`, por lo que ambos contratos son coherentes. No requiere migraciones ni cambios de infraestructura.
+
+Ejemplo de uso secuencial desde WordPress:
+
+```http
+GET /api/tops/public/years
+GET /api/tops/public?year=2026
+```
+
+La primera ruta ofrece las opciones del selector; la segunda conserva el contrato anual público ya existente.
+
+### Inventario breve de plugins WordPress existentes
+
+- Directorio: `wordpress-plugin/`.
+- `riffvalley-table/` contiene `riffvalley-table.php`, con shortcode `[releases_table]`; consume `/api/discs/weekly`. Usa ajustes de WordPress y la opción `rv_releases_api_url`, prefijo de funciones `rvt_` y recursos gráficos en `dividers/`.
+- `riffvalley-releases/` contiene `riffvalley-releases.php`, con shortcodes `[national_releases]` y `[national_releases_form]`; consume `/api/national-releases` y configura la opción `rv_releases_api_url`, con prefijo de funciones `rv_releases_`.
+- Ambos consultan la URL base guardada con `wp_remote_get` y timeout de 10 segundos; las lecturas mostradas no usan autenticación. No se encontraron transient ni otra caché explícita en esos archivos.
+- El empaquetado observado son ZIP homónimos junto a las carpetas: `riffvalley-table.zip` y `riffvalley-releases.zip`.
+- No se modificaron plugins ni archivos PHP. No se crearon plugins para Tops o Reels. No se detectaron decoradores Swagger en el módulo Tops; la documentación de su API se mantiene en este roadmap.
+
+### Verificaciones TOP-B07
+
+- Unit tests del servicio y HTTP de Tops: 22 aprobados con listener local autorizado. PostgreSQL 17 aislado en `127.0.0.1:55432`, base exclusiva `tops_b02_test`: 6 tests de integración aprobados. El caso nuevo ejecuta por HTTP real `GET /api/tops/public/years` y, para cada año recibido, `GET /api/tops/public?year=YYYY` contra la misma base de prueba. Comprueba `editionYear=2026` con `date=2027-01-05`, dos fechas de calendario para una edición, una edición 2025 publicada en 2026, la invariancia al cambiar `date`, la actualización al cambiar `editionYear`, la retirada tras eliminar el último Top, una fila programada sin datos sensibles y otra publicada. El contenedor temporal se detuvo al finalizar.
+- `pnpm run verify`, con Node `24.22.1` y pnpm `11.28.7`: 295 suites y 2.868 tests aprobados, 35 suites y 189 tests omitidos por guards del proyecto; 2 snapshots aprobados. Los controles de estructura, tipado, ESLint, typecheck, fixtures del build, dependencias runtime y build completaron correctamente.
+- Baseline observado: 832 diagnósticos ESLint, 5 de tipado seguro y 9 estructurales, todos históricos; los tres gates informaron 0 nuevos. Typecheck: 0 errores. ESLint focalizado de TOP-B07 pasó sin autocorrección. Build pasó.
+- `git diff --check` pasó. No se ejecutó E2E; no forma parte de `verify`. No hay cambios en producción ni se ejecutaron migraciones.
 
 ### Verificaciones TOP-B06
 

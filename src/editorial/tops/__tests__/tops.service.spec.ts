@@ -157,6 +157,29 @@ describe('TopsService', () => {
     });
   });
 
+  it('returns distinct edition years as descending integers in one projection query', async () => {
+    const builder = configureListQuery([]);
+    builder.getRawMany.mockResolvedValue([
+      { year: '2026' },
+      { year: 2023 },
+      { year: '2020' },
+    ]);
+
+    const years = await service.findAvailableYears();
+
+    expect(years).toEqual([2026, 2023, 2020]);
+    expect(years.every(Number.isInteger)).toBe(true);
+    expect(tops.createQueryBuilder).toHaveBeenCalledWith('top');
+    expect(builder.select).toHaveBeenCalledWith('top.editionYear', 'year');
+    expect(builder.distinct).toHaveBeenCalledWith(true);
+    expect(builder.orderBy).toHaveBeenCalledWith('year', 'DESC');
+    expect(builder.getRawMany).toHaveBeenCalledTimes(1);
+    expect(builder.getMany).not.toHaveBeenCalled();
+    expect(builder.leftJoin).not.toHaveBeenCalled();
+    expect(builder.where).not.toHaveBeenCalled();
+    expect(builder.andWhere).not.toHaveBeenCalled();
+  });
+
   it('returns isPublished separately from date-derived status in the administrative projection', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-03-14T12:00:00Z'));
     const confirmed = makeTop({ date: '2026-03-15', isPublished: true });
@@ -517,10 +540,12 @@ describe('TopsService', () => {
       andWhere: jest.fn().mockReturnThis(),
       orderBy: jest.fn().mockReturnThis(),
       addOrderBy: jest.fn().mockReturnThis(),
+      distinct: jest.fn().mockReturnThis(),
       getOne: jest.fn().mockResolvedValue(rows[0] ?? null),
       getMany: jest
         .fn()
         .mockResolvedValue(rows.filter((row): row is Top => row !== null)),
+      getRawMany: jest.fn().mockResolvedValue([]),
     };
   }
 });

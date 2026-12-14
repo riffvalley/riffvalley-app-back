@@ -1,8 +1,14 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { PassportModule } from '@nestjs/passport';
+import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import * as request from 'supertest';
 import { Disc } from '../../../catalog/discs/entities/disc.entity';
+import { UsersService } from '../../../identity/users/users.service';
 import { Top } from '../entities/top.entity';
-import { TopsService } from '../tops.service';
+import { TopsController } from '../tops.controller';
+import { TopPublicView, TopsService } from '../tops.service';
 
 const integrationUrl = process.env.TOPS_B02_PG_INTEGRATION_TEST_URL;
 const describePostgres = integrationUrl ? describe : describe.skip;
@@ -28,6 +34,7 @@ function safeIntegrationUrl(): string {
 describePostgres('Tops PostgreSQL service integration', () => {
   let admin: DataSource | undefined;
   let dataSource: DataSource | undefined;
+  let app: INestApplication | undefined;
   let schema: string;
   let service: TopsService;
   let resolvePublicUrl: jest.Mock<string, [string]>;
@@ -103,9 +110,30 @@ describePostgres('Tops PostgreSQL service integration', () => {
       uploadObject,
       deleteObject,
     } as never);
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
+      controllers: [TopsController],
+      providers: [
+        { provide: TopsService, useValue: service },
+        { provide: UsersService, useValue: { findIdentityById: jest.fn() } },
+      ],
+    }).compile();
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+    await app.listen(0, '127.0.0.1');
   });
 
   afterAll(async () => {
+    await app?.close();
     if (dataSource?.isInitialized) await dataSource.destroy();
     if (admin?.isInitialized) {
       if (schema)
@@ -119,6 +147,165 @@ describePostgres('Tops PostgreSQL service integration', () => {
     jest.clearAllMocks();
     uploadObject.mockResolvedValue('ignored');
     deleteObject.mockResolvedValue(undefined);
+  });
+
+  async function getAvailableYears(): Promise<number[]> {
+    if (!app) throw new Error('Tops integration HTTP application unavailable');
+    const response = await request(app.getHttpServer())
+      .get('/api/tops/public/years')
+      .expect(200);
+    return response.body as number[];
+  }
+
+  async function getPublicTops(year: number): Promise<TopPublicView[]> {
+    if (!app) throw new Error('Tops integration HTTP application unavailable');
+    const response = await request(app.getHttpServer())
+      .get('/api/tops/public')
+      .query({ year })
+      .expect(200);
+    return response.body as TopPublicView[];
+  }
+
+  it('lists distinct edition years and keeps them coherent with the public annual endpoint', async () => {
+    expect(await getAvailableYears()).toEqual([]);
+
+    const edition2026PublishedIn2027 = await service.create({
+      title: 'Edition 2026 published in 2027',
+      discId,
+      date: '2027-01-05',
+      editionYear: 2026,
+    });
+    expect(await getAvailableYears()).toEqual([2026]);
+
+    const edition2026PublishedIn2026 = await service.create({
+      title: 'Edition 2026 published in 2026',
+      discId: secondDiscId,
+      date: '2026-12-20',
+      editionYear: 2026,
+      articleUrl: 'https://riffvalley.es/story',
+      instagramUrl: 'https://instagram.com/reel/scheduled',
+    });
+    const edition2025PublishedIn2026 = await service.create({
+      title: 'Edition 2025 published in 2026',
+      discId: secondDiscId,
+      date: '2026-01-05',
+      editionYear: 2025,
+    });
+    const stablePublishedTop = await service.create({
+      title: 'Stable published Top',
+      discId,
+      date: '2020-01-05',
+      editionYear: 2025,
+    });
+    const stableScheduledTop = await service.create({
+      title: 'Stable scheduled Top',
+      discId,
+      date: '9999-12-31',
+      editionYear: 2026,
+      articleUrl: 'https://riffvalley.es/scheduled',
+      instagramUrl: 'https://instagram.com/reel/scheduled-stable',
+    });
+    await service.update(edition2026PublishedIn2026.id, { isPublished: true });
+
+    const availableYears = await getAvailableYears();
+    expect(availableYears).toEqual([2026, 2025]);
+
+    const publicTopsByYear = new Map<number, TopPublicView[]>();
+    for (const year of availableYears) {
+      publicTopsByYear.set(year, await getPublicTops(year));
+    }
+    const edition2026PublicTops = publicTopsByYear.get(2026) ?? [];
+    const edition2025PublicTops = publicTopsByYear.get(2025) ?? [];
+
+    expect(edition2026PublicTops.map(({ id }) => id)).toEqual([
+      edition2026PublishedIn2026.id,
+      edition2026PublishedIn2027.id,
+      stableScheduledTop.id,
+    ]);
+    expect(edition2026PublicTops.every((top) => top.editionYear === 2026)).toBe(
+      true,
+    );
+    expect(
+      edition2026PublicTops.find(({ id }) => id === stableScheduledTop.id),
+    ).toEqual({
+      id: stableScheduledTop.id,
+      date: '9999-12-31',
+      editionYear: 2026,
+      status: 'scheduled',
+      title: null,
+      discCoverUrl: null,
+      articleUrl: null,
+      instagramUrl: null,
+      reelCoverUrl: null,
+    });
+    expect(edition2025PublicTops.map(({ id }) => id)).toEqual([
+      stablePublishedTop.id,
+      edition2025PublishedIn2026.id,
+    ]);
+    expect(edition2025PublicTops.every((top) => top.editionYear === 2025)).toBe(
+      true,
+    );
+    expect(
+      edition2025PublicTops.find(({ id }) => id === stablePublishedTop.id),
+    ).toEqual({
+      id: stablePublishedTop.id,
+      title: 'Stable published Top',
+      date: '2020-01-05',
+      editionYear: 2025,
+      status: 'published',
+      discCoverUrl: 'https://cdn.test/disc.jpg',
+      articleUrl: null,
+      instagramUrl: null,
+      reelCoverUrl: null,
+    });
+    expect(edition2025PublicTops[0]).not.toHaveProperty('isPublished');
+
+    await service.update(edition2026PublishedIn2027.id, {
+      date: '2028-01-05',
+    });
+    expect(await getAvailableYears()).toEqual([2026, 2025]);
+    expect((await getPublicTops(2026)).map(({ id }) => id)).toEqual([
+      edition2026PublishedIn2026.id,
+      edition2026PublishedIn2027.id,
+      stableScheduledTop.id,
+    ]);
+
+    await service.update(edition2025PublishedIn2026.id, { editionYear: 2024 });
+    const changedEditionYears = await getAvailableYears();
+    expect(changedEditionYears).toEqual([2026, 2025, 2024]);
+    const expectedPublicTopIds = new Map<number, string[]>([
+      [
+        2026,
+        [
+          edition2026PublishedIn2026.id,
+          edition2026PublishedIn2027.id,
+          stableScheduledTop.id,
+        ],
+      ],
+      [2025, [stablePublishedTop.id]],
+      [2024, [edition2025PublishedIn2026.id]],
+    ]);
+    for (const year of changedEditionYears) {
+      const publicTops = await getPublicTops(year);
+      expect(publicTops.map(({ id }) => id)).toEqual(
+        expectedPublicTopIds.get(year),
+      );
+      expect(publicTops.every((top) => top.editionYear === year)).toBe(true);
+    }
+    expect((await getPublicTops(2024)).map(({ id }) => id)).toEqual([
+      edition2025PublishedIn2026.id,
+    ]);
+
+    await service.remove(edition2025PublishedIn2026.id);
+    expect(await getAvailableYears()).toEqual([2026, 2025]);
+    await service.remove(stablePublishedTop.id);
+    expect(await getAvailableYears()).toEqual([2026]);
+    await service.remove(edition2026PublishedIn2026.id);
+    expect(await getAvailableYears()).toEqual([2026]);
+    await service.remove(edition2026PublishedIn2027.id);
+    expect(await getAvailableYears()).toEqual([2026]);
+    await service.remove(stableScheduledTop.id);
+    expect(await getAvailableYears()).toEqual([]);
   });
 
   it('persists administrative CRUD, filters, ordering, partial changes, and referential errors', async () => {
