@@ -9,15 +9,16 @@
 
 ## Objetivo
 
-Exponer `GET /api/riff-valley-playlists/public/featured`, de solo lectura y sin autenticación, con hasta dos festivales y tres selecciones musicales. El contrato contiene exclusivamente `id`, `name`, `link` e `imageUrl`.
+Exponer `GET /api/riff-valley-playlists/public/featured`, de solo lectura y sin autenticación, con hasta 20 festivales y tres selecciones musicales. El contrato contiene exclusivamente `id`, `name`, `link` e `imageUrl`.
 
 ## Selección y seguridad
 
 - Seleccionar solo `isPublic = true` con ID de Spotify no vacío y válido.
 - Exigir que `link` sea HTTPS en `open.spotify.com/playlist/{id}` y que el ID del enlace coincida con `spotifyPlaylistId`.
 - Incluir únicamente `festival` en `festivals` y cualquier tipo distinto de `festival` en `selections`.
-- No filtrar por estado editorial ni por usuario. El usuario ha confirmado que todas las playlists actuales pertenecen a Riff Valley; no existe una categoría de playlists personales que deba excluirse.
-- Priorizar portada, ordenar por `updatedAt DESC` y `id ASC`, y limitar cada consulta independientemente a dos festivales y tres selecciones.
+- No filtrar por estado editorial ni por usuario; todas las playlists actuales pertenecen a Riff Valley.
+- Exigir una URL de portada HTTPS no vacía de los dominios Spotify `i.scdn.co` o `spotifycdn.com`.
+- Recuperar candidatos elegibles con orden SQL determinista (`updatedAt DESC`, `id ASC`), mezclarlos en memoria mediante Fisher–Yates y devolver hasta 20 festivales. No usar `RANDOM()` en PostgreSQL. Las selecciones conservan orden determinista y límite 3.
 - Seleccionar por SQL únicamente las cuatro columnas del DTO. No cargar relaciones ni llamar a Spotify.
 - Aplicar `ThrottlerGuard` y un límite de 60 solicitudes por minuto.
 
@@ -37,7 +38,7 @@ Los consumidores frontend confirmados en `beta` son `getRiffValleyPlaylistFestiv
 
 ## Implementación
 
-En revisión: consulta dedicada en `RiffValleyPlaylistService`, DTO público explícito, ruta HTTP con rate limit y pruebas focalizadas para selección, contrato, acceso anónimo y resultados vacíos/escasos. No se añaden tablas, migraciones, dependencias, credenciales ni llamadas externas.
+Consulta dedicada en `RiffValleyPlaylistService`, DTO público explícito, ruta HTTP con rate limit y pruebas focalizadas para selección aleatoria, contrato, acceso anónimo, portadas y resultados vacíos/escasos. El endpoint no llama a Spotify ni carga relaciones. No se añaden tablas, migraciones, dependencias o credenciales.
 
 ## Verificación
 
@@ -47,3 +48,11 @@ Resultados ejecutados con Node 24.22.1:
 - **Typecheck:** `scripts/typecheck-quality-gate.js` pasa; 0 errores.
 - **ESLint:** `scripts/eslint-quality-gate.js` pasa; 832 diagnósticos históricos, 0 nuevos, 0 obsoletos. No se usó autocorrección.
 - **Diff:** `git diff --check` pasa.
+
+## Actualización SPO-WP02 — muestreo aleatorio de festivales
+
+- **Estado del cambio backend:** preparado para integración en `main` como cambio backend-only.
+- **Selección:** candidatos públicos con playlist Spotify vinculada y portada válida; el backend mezcla los candidatos y devuelve hasta 20. Si hay menos de 20, entrega los disponibles. La URL se valida por formato y dominio, sin comprobar si el objeto sigue existiendo en CDN.
+- **Contrato:** `festivals` hasta 20; `selections` hasta 3. DTO público de cuatro campos. El orden de festivales es aleatorio por respuesta; el de selecciones mantiene el orden estable. Sin SQL aleatorio ni llamadas externas.
+- **Pruebas actualizadas:** límite 20, muestra aleatoria, filtros de portada, orden SQL determinista de candidatos y ruta con payload 20/3.
+- **Verificación del cambio:** 2 suites / 6 tests focalizados, typecheck, ESLint sin autocorrección y `git diff --check` pasan. Las verificaciones locales se ejecutaron con Node 26.13.0; el proyecto pide Node 24 y CI será la referencia compatible.
