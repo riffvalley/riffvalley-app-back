@@ -67,4 +67,28 @@ describe('RiffValleyPlaylist public featured HTTP route', () => {
 
     expect(service.findPublicFeatured).toHaveBeenCalledTimes(1);
   });
+
+  it('can return twenty random festival results and up to three selections', async () => {
+    const response = {
+      festivals: Array.from({ length: 20 }, (_, index) => ({
+        id: `festival-${index}`,
+        name: `Festival ${index}`,
+        link: `https://open.spotify.com/playlist/${String(index).padStart(22, '0')}`,
+        imageUrl: `https://image-cdn-ak.spotifycdn.com/image/${index}`,
+      })),
+      selections: Array.from({ length: 3 }, (_, index) => ({
+        id: `selection-${index}`,
+        name: `Selection ${index}`,
+        link: `https://open.spotify.com/playlist/${String(index + 30).padStart(22, '0')}`,
+        imageUrl: `https://image-cdn-ak.spotifycdn.com/image/selection-${index}`,
+      })),
+    };
+    service.findPublicFeatured.mockResolvedValue(response);
+
+    await request(app.getHttpServer())
+      .get('/api/riff-valley-playlists/public/featured')
+      .expect(200, response);
+
+    expect(service.findPublicFeatured).toHaveBeenCalledTimes(1);
+  });
 });

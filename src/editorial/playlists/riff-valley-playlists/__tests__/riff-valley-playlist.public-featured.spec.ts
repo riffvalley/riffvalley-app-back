@@ -43,7 +43,7 @@ const publicRow: FeaturedRow = {
   id: 'public-playlist-id',
   name: 'Public playlist',
   link: 'https://open.spotify.com/playlist/1234567890123456789012',
-  imageUrl: 'https://images.example/public.jpg',
+  imageUrl: 'https://image-cdn-ak.spotifycdn.com/image/public',
 };
 
 const createQuery = (rows: FeaturedRow[] = []): PlaylistQueryMock => ({
@@ -138,6 +138,15 @@ describe('RiffValleyPlaylistService public featured playlists', () => {
       expect(query.andWhere).toHaveBeenCalledWith(
         expect.stringContaining('SUBSTRING(playlist.link FROM'),
       );
+      expect(query.andWhere).toHaveBeenCalledWith(
+        'playlist.imageUrl IS NOT NULL',
+      );
+      expect(query.andWhere).toHaveBeenCalledWith(
+        "BTRIM(playlist.imageUrl) <> ''",
+      );
+      expect(query.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('spotifycdn\\.com'),
+      );
       expect(query.orderBy).toHaveBeenCalledWith(
         expect.stringContaining('playlist.imageUrl'),
         'ASC',
@@ -148,7 +157,11 @@ describe('RiffValleyPlaylistService public featured playlists', () => {
         'DESC',
       );
       expect(query.addOrderBy).toHaveBeenNthCalledWith(2, 'playlist.id', 'ASC');
-      expect(query.take).toHaveBeenCalledWith(query === festivalQuery ? 2 : 3);
+      if (query === festivalQuery) {
+        expect(query.take).not.toHaveBeenCalled();
+      } else {
+        expect(query.take).toHaveBeenCalledWith(3);
+      }
       expect(
         query.andWhere.mock.calls.some(
           ([condition]) =>
@@ -157,6 +170,32 @@ describe('RiffValleyPlaylistService public featured playlists', () => {
       ).toBe(false);
       expect(query.getRawMany).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('shuffles eligible festivals in the backend and returns at most twenty', async () => {
+    const festivalRows = Array.from({ length: 25 }, (_, index) => ({
+      ...publicRow,
+      id: `festival-${index}`,
+      name: `Festival ${index}`,
+    }));
+    const festivalQuery = createQuery(festivalRows);
+    const selectionQuery = createQuery([]);
+    const repository: PlaylistRepositoryMock = {
+      createQueryBuilder: jest
+        .fn()
+        .mockReturnValueOnce(festivalQuery)
+        .mockReturnValueOnce(selectionQuery),
+    };
+    const service = await createService(repository);
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+
+    const result = await service.findPublicFeatured();
+    random.mockRestore();
+
+    expect(result.festivals).toHaveLength(20);
+    expect(result.festivals).not.toEqual(festivalRows.slice(0, 20));
+    expect(festivalQuery.take).not.toHaveBeenCalled();
+    expect(selectionQuery.take).toHaveBeenCalledWith(3);
   });
 
   it('returns one playlist when only one result is available and empty arrays when none exist', async () => {

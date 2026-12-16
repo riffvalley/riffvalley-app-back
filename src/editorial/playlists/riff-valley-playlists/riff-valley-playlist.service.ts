@@ -119,8 +119,8 @@ export class RiffValleyPlaylistService {
 
   async findPublicFeatured(): Promise<PublicFeaturedPlaylistsDto> {
     const [festivals, selections] = await Promise.all([
-      this.findFeaturedPlaylists(true, 2),
-      this.findFeaturedPlaylists(false, 3),
+      this.findFeaturedPlaylists(true, 20, true),
+      this.findFeaturedPlaylists(false, 3, false),
     ]);
 
     return { festivals, selections };
@@ -128,9 +128,10 @@ export class RiffValleyPlaylistService {
 
   private async findFeaturedPlaylists(
     festivalsOnly: boolean,
-    limit: 2 | 3,
+    limit: 20 | 3,
+    randomize: boolean,
   ): Promise<PublicFeaturedPlaylistDto[]> {
-    const rows = await this.repo
+    const query = this.repo
       .createQueryBuilder('playlist')
       .select('playlist.id', 'id')
       .addSelect('playlist.name', 'name')
@@ -152,21 +153,47 @@ export class RiffValleyPlaylistService {
       .andWhere(
         "SUBSTRING(playlist.link FROM '^https://open\\.spotify\\.com/playlist/([A-Za-z0-9]{22})') = playlist.spotifyPlaylistId",
       )
+      .andWhere('playlist.imageUrl IS NOT NULL')
+      .andWhere("BTRIM(playlist.imageUrl) <> ''")
+      .andWhere(
+        "LOWER(BTRIM(playlist.imageUrl)) ~ '^https://(i\\.scdn\\.co|([a-z0-9-]+\\.)*spotifycdn\\.com)/[^[:space:]]+$'",
+      )
       .orderBy(
         "CASE WHEN NULLIF(BTRIM(playlist.imageUrl), '') IS NULL THEN 1 ELSE 0 END",
         'ASC',
       )
       .addOrderBy('playlist.updatedAt', 'DESC')
-      .addOrderBy('playlist.id', 'ASC')
-      .take(limit)
-      .getRawMany<PublicFeaturedPlaylistDto>();
+      .addOrderBy('playlist.id', 'ASC');
 
-    return rows.map((row) => ({
+    if (!randomize) {
+      query.take(limit);
+    }
+
+    const rows = await query.getRawMany<PublicFeaturedPlaylistDto>();
+    const playlists = rows.map((row) => ({
       id: row.id,
       name: row.name,
       link: row.link,
       imageUrl: row.imageUrl?.trim() || null,
     }));
+
+    return (
+      randomize ? this.shuffleFeaturedPlaylists(playlists) : playlists
+    ).slice(0, limit);
+  }
+
+  private shuffleFeaturedPlaylists(
+    playlists: PublicFeaturedPlaylistDto[],
+  ): PublicFeaturedPlaylistDto[] {
+    const shuffled = [...playlists];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+      const randomIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[randomIndex]] = [
+        shuffled[randomIndex],
+        shuffled[index],
+      ];
+    }
+    return shuffled;
   }
 
   // Elige al azar una de las playlists de género ya curadas y publicadas

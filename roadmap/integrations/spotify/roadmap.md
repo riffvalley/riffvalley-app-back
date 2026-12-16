@@ -147,7 +147,7 @@ El backend y frontend distinguen inequívocamente la playlist de Riff Valley de 
 ## SPO-B01 — Endpoint público de playlists destacadas
 
 - **Estado:** EN REVISIÓN.
-- **Objetivo:** ofrecer `festivals` (máximo 2 de tipo `festival`) y `selections` (máximo 3 de cualquier tipo distinto de `festival`), sin credenciales ni llamadas a Spotify.
-- **Criterios de aceptación:** privacidad pública y vínculo Spotify válido; solo cuatro campos del DTO; portadas primero, orden `updatedAt DESC` + `id ASC`; límites independientes; resultados vacíos/escasos admitidos; sin filtros de estado o usuario.
+- **Objetivo:** ofrecer `festivals` (máximo 20 de tipo `festival`) y `selections` (máximo 3 de cualquier tipo distinto de `festival`), sin credenciales ni llamadas a Spotify.
+- **Criterios de aceptación:** privacidad pública, vínculo Spotify y URL de portada válida; solo cuatro campos del DTO; festivales mezclados aleatoriamente en memoria, selecciones con orden determinista; límites independientes; resultados vacíos/escasos admitidos; sin filtros de estado o usuario.
 - **Evidencia e implementación:** [SPO-B01 — Playlists destacadas públicas](spo-b01-public-featured-playlists.md).
 - **Hallazgo prioritario:** los listados existentes `/festivals` y `/genres` exponen metadatos internos de sincronización y la relación de usuario; sus contratos quedan intactos en este bloque.
