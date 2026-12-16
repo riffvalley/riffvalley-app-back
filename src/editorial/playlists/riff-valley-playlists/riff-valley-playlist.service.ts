@@ -16,6 +16,10 @@ import { ContentCalendarMutationContext } from 'src/editorial/contents/realtime/
 import { ContentType } from 'src/editorial/contents/entities/content.entity';
 import { CreateRiffValleyPlaylistDto } from './dto/create-riff-valley-playlist.dto';
 import { UpdateRiffValleyPlaylistDto } from './dto/update-riff-valley-playlist.dto';
+import {
+  PublicFeaturedPlaylistDto,
+  PublicFeaturedPlaylistsDto,
+} from './dto/public-featured-playlists.dto';
 
 // si ya tienes estos tipos en otro archivo, reutilízalos
 export interface FindRiffValleyPlaylistsParams {
@@ -111,6 +115,58 @@ export class RiffValleyPlaylistService {
     }
 
     return query.getMany();
+  }
+
+  async findPublicFeatured(): Promise<PublicFeaturedPlaylistsDto> {
+    const [festivals, selections] = await Promise.all([
+      this.findFeaturedPlaylists(true, 2),
+      this.findFeaturedPlaylists(false, 3),
+    ]);
+
+    return { festivals, selections };
+  }
+
+  private async findFeaturedPlaylists(
+    festivalsOnly: boolean,
+    limit: 2 | 3,
+  ): Promise<PublicFeaturedPlaylistDto[]> {
+    const rows = await this.repo
+      .createQueryBuilder('playlist')
+      .select('playlist.id', 'id')
+      .addSelect('playlist.name', 'name')
+      .addSelect('playlist.link', 'link')
+      .addSelect('playlist.imageUrl', 'imageUrl')
+      .where('playlist.isPublic = :isPublic', { isPublic: true })
+      .andWhere(
+        festivalsOnly
+          ? 'playlist.type = :festivalType'
+          : 'playlist.type <> :festivalType',
+        { festivalType: RiffValleyPlaylistType.FESTIVAL },
+      )
+      .andWhere('playlist.spotifyPlaylistId IS NOT NULL')
+      .andWhere("BTRIM(playlist.spotifyPlaylistId) <> ''")
+      .andWhere("playlist.spotifyPlaylistId ~ '^[A-Za-z0-9]{22}$'")
+      .andWhere(
+        "playlist.link ~ '^https://open\\.spotify\\.com/playlist/[A-Za-z0-9]{22}/?(\\?.*)?$'",
+      )
+      .andWhere(
+        "SUBSTRING(playlist.link FROM '^https://open\\.spotify\\.com/playlist/([A-Za-z0-9]{22})') = playlist.spotifyPlaylistId",
+      )
+      .orderBy(
+        "CASE WHEN NULLIF(BTRIM(playlist.imageUrl), '') IS NULL THEN 1 ELSE 0 END",
+        'ASC',
+      )
+      .addOrderBy('playlist.updatedAt', 'DESC')
+      .addOrderBy('playlist.id', 'ASC')
+      .take(limit)
+      .getRawMany<PublicFeaturedPlaylistDto>();
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      link: row.link,
+      imageUrl: row.imageUrl?.trim() || null,
+    }));
   }
 
   // Elige al azar una de las playlists de género ya curadas y publicadas

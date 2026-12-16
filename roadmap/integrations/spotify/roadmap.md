@@ -143,3 +143,11 @@ El backend y frontend distinguen inequívocamente la playlist de Riff Valley de 
   - **Lint:** ESLint sobre las áreas Spotify y consumers encuentra 53 errores en 49 archivos, principalmente formato Prettier y algunos imports/variables sin uso o tipos `Function`; el lint global de `src`/`test` informa 3019 errores. Son hallazgos preexistentes, sin cambios de código en S.9. El script `lint` del package usa `--fix`, así que se ejecutó ESLint directamente sin mutar archivos.
   - `git diff --check` pasa tras la revisión y el cambio del fixture.
 - **Tamaño estimado:** S.
+
+## SPO-B01 — Endpoint público de playlists destacadas
+
+- **Estado:** EN REVISIÓN.
+- **Objetivo:** ofrecer `festivals` (máximo 2 de tipo `festival`) y `selections` (máximo 3 de cualquier tipo distinto de `festival`), sin credenciales ni llamadas a Spotify.
+- **Criterios de aceptación:** privacidad pública y vínculo Spotify válido; solo cuatro campos del DTO; portadas primero, orden `updatedAt DESC` + `id ASC`; límites independientes; resultados vacíos/escasos admitidos; sin filtros de estado o usuario.
+- **Evidencia e implementación:** [SPO-B01 — Playlists destacadas públicas](spo-b01-public-featured-playlists.md).
+- **Hallazgo prioritario:** los listados existentes `/festivals` y `/genres` exponen metadatos internos de sincronización y la relación de usuario; sus contratos quedan intactos en este bloque.
