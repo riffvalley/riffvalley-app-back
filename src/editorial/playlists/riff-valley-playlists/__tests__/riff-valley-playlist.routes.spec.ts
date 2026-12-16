@@ -3,6 +3,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
+import { ThrottlerModule } from '@nestjs/throttler';
 import * as request from 'supertest';
 import { User } from 'src/identity/auth/entities/user.entity';
 import { UsersService } from 'src/identity/users/users.service';
@@ -28,6 +29,7 @@ describe('RiffValleyPlaylist Nest HTTP routes', () => {
   };
   const service = {
     findAll: jest.fn(),
+    findPublicFeatured: jest.fn(),
     findRandomGenrePlaylist: jest.fn(),
     create: jest.fn(),
     findOne: jest.fn(),
@@ -51,6 +53,7 @@ describe('RiffValleyPlaylist Nest HTTP routes', () => {
       imports: [
         PassportModule.register({ defaultStrategy: 'jwt' }),
         JwtModule.register({ secret: 'riff-valley-routes-test-secret' }),
+        ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }]),
       ],
       providers: [
         { provide: RiffValleyPlaylistService, useValue: service },

@@ -11,7 +11,9 @@ import {
   ParseUUIDPipe,
   Query,
   Headers,
+  UseGuards,
 } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { RiffValleyPlaylistService } from './riff-valley-playlist.service';
 import { CreateRiffValleyPlaylistDto } from './dto/create-riff-valley-playlist.dto';
 import { UpdateRiffValleyPlaylistDto } from './dto/update-riff-valley-playlist.dto';
@@ -22,6 +24,7 @@ import { toPublicContentReference } from 'src/editorial/contents/serialization/p
 import { GetUser } from 'src/identity/authorization/decorators/get-user.decorator';
 import { User } from 'src/identity/auth/entities/user.entity';
 import { contentCalendarMutationContext } from 'src/editorial/contents/realtime/contracts/content-calendar-event.contract';
+import { PublicFeaturedPlaylistsDto } from './dto/public-featured-playlists.dto';
 
 @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
 @Controller('riff-valley-playlists')
@@ -42,6 +45,13 @@ export class RiffValleyPlaylistController {
     return this.riffValleyPlaylistService
       .findAll({ ...query, type: ['genero', 'especial', 'otras'] })
       .then((playlists) => playlists.map(toPublicContentReference));
+  }
+
+  @Get('public/featured')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { ttl: 60000, limit: 60 } })
+  findPublicFeatured(): Promise<PublicFeaturedPlaylistsDto> {
+    return this.riffValleyPlaylistService.findPublicFeatured();
   }
 
   @Get('genres/random')
