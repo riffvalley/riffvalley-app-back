@@ -16,6 +16,7 @@ interface MonthlyFeaturedRow {
   coverUrl: string;
   genre: string | null;
   score: string | number | null;
+  discLink: string | null;
 }
 
 interface MonthlyFeaturedQueryRunner {
@@ -29,6 +30,7 @@ export interface MonthlyFeaturedDisc {
   coverUrl: string;
   genre: string | null;
   score?: number;
+  streamingUrl?: string;
 }
 
 export interface MonthlyFeaturedResponse {
@@ -50,6 +52,7 @@ export class MonthlyFeaturedService {
     const rows = await this.discRepository.query<MonthlyFeaturedRow[]>(
       `WITH ${CURRENT_RATES_CTE}, monthly_discs AS (
         SELECT d.id, d.name AS title, BTRIM(d.image) AS "coverUrl",
+          d.link AS "discLink",
           d."featured" AS featured, a.name AS "artistName", g.name AS genre
         FROM disc d
         LEFT JOIN artist a ON a.id = d."artistId"
@@ -71,6 +74,7 @@ export class MonthlyFeaturedService {
         GROUP BY vr."discId"
       ), ranked_discs AS (
         SELECT md.id, md."artistName", md.title, md."coverUrl", md.genre,
+          md."discLink",
           drs."voteCount",
           CASE WHEN drs."voteCount" IS NULL THEN NULL
             ELSE ((drs."averageRate" * drs."voteCount")
@@ -96,7 +100,7 @@ export class MonthlyFeaturedService {
         LEFT JOIN disc_rate_stats drs ON drs."discId" = md.id
         CROSS JOIN global_prior gp
       )
-      SELECT id, "artistName", title, "coverUrl", genre, score
+      SELECT id, "artistName", title, "coverUrl", genre, score, "discLink"
       FROM ranked_discs
       ORDER BY selection_priority ASC, selection_position ASC
       LIMIT ${MONTHLY_FEATURED_LIMIT}`,
@@ -122,7 +126,44 @@ function mapMonthlyFeaturedRow(row: MonthlyFeaturedRow): MonthlyFeaturedDisc {
   if (row.score !== null) {
     disc.score = Number(row.score);
   }
+  const streamingUrl = getAllowedStreamingUrl(row.discLink);
+  if (streamingUrl) {
+    disc.streamingUrl = streamingUrl;
+  }
   return disc;
+}
+
+function getAllowedStreamingUrl(link: string | null): string | undefined {
+  if (!link?.trim()) {
+    return undefined;
+  }
+
+  try {
+    const url = new URL(link.trim());
+    const hostname = url.hostname.toLowerCase();
+    const isSpotify = hostname === 'open.spotify.com';
+    const isBandcamp =
+      hostname === 'bandcamp.com' || hostname.endsWith('.bandcamp.com');
+    const isYouTube =
+      hostname === 'youtube.com' ||
+      hostname.endsWith('.youtube.com') ||
+      hostname === 'youtu.be';
+
+    if (
+      url.protocol !== 'https:' ||
+      url.username !== '' ||
+      url.password !== '' ||
+      url.port !== '' ||
+      (!isSpotify && !isBandcamp && !isYouTube) ||
+      url.pathname === '/'
+    ) {
+      return undefined;
+    }
+
+    return url.toString();
+  } catch {
+    return undefined;
+  }
 }
 
 function getMadridMonthDates(date: Date): {
