@@ -24,6 +24,7 @@ import { DiscListSuggestionsService } from './suggestions/disc-list-suggestions.
 import { SavedDiscFiltersController } from './list/saved-filters/saved-disc-filters.controller';
 import { SavedDiscFiltersService } from './list/saved-filters/saved-disc-filters.service';
 import { SavedDiscFilter } from './list/saved-filters/entities/saved-disc-filter.entity';
+import { MonthlyFeaturedService } from './public/monthly-featured.service';
 
 @Module({
   controllers: [DiscsController, SavedDiscFiltersController],
@@ -39,6 +40,7 @@ import { SavedDiscFilter } from './list/saved-filters/entities/saved-disc-filter
     DiscListService,
     DiscListSuggestionsService,
     SavedDiscFiltersService,
+    MonthlyFeaturedService,
   ],
   imports: [
     TypeOrmModule.forFeature([Disc, Artist, Genre, Country, SavedDiscFilter]),
