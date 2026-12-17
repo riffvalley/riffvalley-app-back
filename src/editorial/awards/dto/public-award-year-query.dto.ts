@@ -2,11 +2,12 @@ import { Transform } from 'class-transformer';
 import { IsInt, Max, Min } from 'class-validator';
 
 export class PublicAwardYearQueryDto {
-  @Transform(({ value }) =>
-    typeof value === 'string' && /^\d+$/.test(value)
-      ? Number(value)
-      : Number.NaN,
-  )
+  @Transform(({ obj, key }) => {
+    const rawValue: unknown = obj[key];
+    return typeof rawValue === 'string' && /^\d+$/.test(rawValue)
+      ? Number(rawValue)
+      : Number.NaN;
+  })
   @IsInt()
   @Min(1)
   @Max(9999)
