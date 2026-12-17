@@ -1,5 +1,9 @@
 # Roadmap de Catalog
 
+## GUIA-B01 — Selección pública mensual
+
+En revisión en [contrato, auditoría y verificaciones](monthly-releases-banner.md). `GET /api/discs/public/monthly-featured` prepara hasta cinco discos del mes local en Madrid para el banner WordPress; backend-only, sin integración frontend.
+
 ## C-TOP — TopDiscs
 
 - [x] **C-TOP-7 — Regresión final de TopDiscs:** completada el 2026-10-28. El usuario confirmó que el límite de 11 es intencionado y definitivo; la diferencia con la referencia histórica de 20 queda resuelta, no es un defecto. Evidencia y limitaciones en el roadmap frontend complementario `roadmap/catalog-top-discs.md`. TopDiscs queda COMPLETADO Y CERRADO.
