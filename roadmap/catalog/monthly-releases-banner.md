@@ -28,7 +28,7 @@
 }
 ```
 
-`month` es el mes numérico (1–12) y `year` el año de `Europe/Madrid`. `discs` contiene de cero a cinco elementos. `score` es la puntuación bayesiana de TopDiscs y solo está presente cuando el disco tiene Rates actuales válidas. Las portadas y el género son nullable si así están en el catálogo; no se sustituyen con valores inventados. No se devuelven contadores, relaciones ni datos por usuario.
+`month` es el mes numérico (1–12) y `year` el año de `Europe/Madrid`. `discs` contiene de cero a cinco elementos. `coverUrl` siempre es una cadena no vacía: la consulta excluye imágenes `NULL`, vacías o compuestas solo por espacios y recorta espacios alrededor de las URLs restantes. `score` es la puntuación bayesiana de TopDiscs y solo está presente cuando el disco tiene Rates actuales válidas. `genre` sigue siendo nullable si no hay género asociado. No se devuelven contadores, relaciones ni datos por usuario.
 
 ## Auditoría y decisiones
 
@@ -37,6 +37,7 @@
 - `GET /api/discs/date/public` es el precedente público del catálogo. No filtra por `verified` ni carga estado por usuario. El endpoint nuevo sigue esa visibilidad y limita la elegibilidad comercial mediante `releaseDate <= fecha actual de Madrid`.
 - El ranking oficial `/api/discs/topDiscs` usa Rates actuales deduplicadas por usuario/disco, valores válidos entre 0 y 10, prior global y `k = 4`; después coloca los discos votados antes que los no votados. La selección reutiliza el CTE de Rates actuales y el valor `TOP_DISCS_PRIOR_STRENGTH` existentes.
 - El orden final prioriza puntuación calculada para discos valorados, luego `featured`, y finalmente una posición aleatoria para el resto. Cada disco recibe una sola prioridad y la consulta limita el conjunto final a cinco filas.
+- La elegibilidad de portada se filtra dentro de `monthly_discs`, antes de calcular Rates, prioridades y selección aleatoria. No se hacen peticiones externas para comprobar las imágenes.
 - El mes, sus límites de fecha y la exclusión de fechas futuras se calculan con `Europe/Madrid`, incluso al cambiar de año.
 - El endpoint hace una consulta SQL, selecciona solo seis campos del contrato y evita cargar relaciones eager de Disc.
 
@@ -62,8 +63,9 @@ La ruta vive en `DiscsController`; la consulta y el mapeo se encuentran en `publ
 
 Resultados locales ejecutados con pnpm 11.28.7 y Node 26.13.0 (el proyecto pide Node 24; pnpm informó del engine no coincidente):
 
-- **Suites focalizadas:** 5 suites / 37 tests pasan, incluyendo la solicitud HTTP sin sesión, composición rated/featured/random, límites de fecha y transición de mes/año.
-- **`pnpm run verify`:** completado; 305 suites pasan, 37 suites se omiten, 2.900 tests pasan, 202 se omiten y 2 snapshots pasan. También pasan los gates estructural, de tipado seguro, ESLint, typecheck, build y runtime dependencies.
+- **Suites focalizadas:** 6 suites / 39 tests pasan, incluyendo la solicitud HTTP sin sesión, composición rated/featured/random, límites de fecha, transición de mes/año y filtro SQL de portada.
+- **Integración PostgreSQL:** 1 suite / 2 tests pasan en PostgreSQL 17 temporal, con base nueva vacía accesible solo por loopback. Comprueba portadas nulas/vacías/solo espacios, puntuación, prioridades, llenado con menos de cinco discos elegibles y exclusión de una fecha futura.
+- **`pnpm run verify`:** completado; 305 suites pasan, 38 suites se omiten, 2.901 tests pasan, 204 se omiten y 2 snapshots pasan. También pasan los gates estructural, de tipado seguro, ESLint, typecheck, build y runtime dependencies.
 - **ESLint:** 832 hallazgos históricos, 0 nuevos, 0 obsoletos y 0 duplicados del baseline.
 - **Typecheck:** 0 errores, 0 nuevos, 0 obsoletos y 0 duplicados del baseline.
 - **`git diff --check`:** pasa.

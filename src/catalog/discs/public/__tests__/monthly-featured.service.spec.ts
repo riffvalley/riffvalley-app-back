@@ -136,6 +136,12 @@ describe('MonthlyFeaturedService', () => {
     expect(sql).toContain('d."releaseDate" >= $1::date');
     expect(sql).toContain('d."releaseDate" < $2::date');
     expect(sql).toContain('d."releaseDate" <= $3::date');
+    expect(sql).toContain('d.image IS NOT NULL');
+    expect(sql).toContain("BTRIM(d.image) <> ''");
+    expect(sql).toContain('BTRIM(d.image) AS "coverUrl"');
+    expect(sql.indexOf("BTRIM(d.image) <> ''")).toBeLessThan(
+      sql.indexOf('), ranked_discs AS'),
+    );
     expect(sql).toContain('LIMIT 5');
     expect(query.mock.calls[0][1]).toEqual([
       '2027-01-01',

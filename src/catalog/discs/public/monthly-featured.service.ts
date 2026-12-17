@@ -13,7 +13,7 @@ interface MonthlyFeaturedRow {
   id: string;
   artistName: string | null;
   title: string;
-  coverUrl: string | null;
+  coverUrl: string;
   genre: string | null;
   score: string | number | null;
 }
@@ -26,7 +26,7 @@ export interface MonthlyFeaturedDisc {
   id: string;
   artistName: string | null;
   title: string;
-  coverUrl: string | null;
+  coverUrl: string;
   genre: string | null;
   score?: number;
 }
@@ -49,7 +49,7 @@ export class MonthlyFeaturedService {
       getMadridMonthDates(now);
     const rows = await this.discRepository.query<MonthlyFeaturedRow[]>(
       `WITH ${CURRENT_RATES_CTE}, monthly_discs AS (
-        SELECT d.id, d.name AS title, d.image AS "coverUrl",
+        SELECT d.id, d.name AS title, BTRIM(d.image) AS "coverUrl",
           d."featured" AS featured, a.name AS "artistName", g.name AS genre
         FROM disc d
         LEFT JOIN artist a ON a.id = d."artistId"
@@ -57,6 +57,8 @@ export class MonthlyFeaturedService {
         WHERE d."releaseDate" >= $1::date
           AND d."releaseDate" < $2::date
           AND d."releaseDate" <= $3::date
+          AND d.image IS NOT NULL
+          AND BTRIM(d.image) <> ''
       ), global_prior AS (
         SELECT AVG(vr.rate) AS "globalAverageRate"
         FROM valid_current_rates vr
