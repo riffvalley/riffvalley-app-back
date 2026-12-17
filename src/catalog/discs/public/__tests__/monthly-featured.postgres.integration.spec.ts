@@ -63,7 +63,7 @@ integrationSuite('Monthly featured PostgreSQL integration', () => {
     await dataSource.query(`
       CREATE TABLE disc (
         id uuid PRIMARY KEY, name text NOT NULL, image text,
-        "releaseDate" date, featured boolean,
+        "releaseDate" date, featured boolean, link text,
         "artistId" uuid NOT NULL, "genreId" uuid
       )
     `);
@@ -102,17 +102,19 @@ integrationSuite('Monthly featured PostgreSQL integration', () => {
     image: string | null;
     featured?: boolean;
     releaseDate?: string;
+    link?: string | null;
   }): Promise<string> {
     const id = randomUUID();
     await dataSource.query(
-      `INSERT INTO disc (id, name, image, "releaseDate", featured, "artistId", "genreId")
-       VALUES ($1, $2, $3, $4::date, $5, $6, $7)`,
+      `INSERT INTO disc (id, name, image, "releaseDate", featured, link, "artistId", "genreId")
+       VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8)`,
       [
         id,
         input.name,
         input.image,
         input.releaseDate ?? '2026-03-15',
         input.featured ?? false,
+        input.link ?? null,
         artistId,
         genreId,
       ],
@@ -230,5 +232,44 @@ integrationSuite('Monthly featured PostgreSQL integration', () => {
     expect(result.discs.every(({ coverUrl }) => coverUrl.trim() !== '')).toBe(
       true,
     );
+  });
+
+  it('returns only supported external streaming links', async () => {
+    const spotifyDisc = await addDisc({
+      name: 'Spotify album',
+      image: 'https://img.test/spotify.jpg',
+      link: 'https://open.spotify.com/album/spotify-id',
+    });
+    const bandcampDisc = await addDisc({
+      name: 'Bandcamp album',
+      image: 'https://img.test/bandcamp.jpg',
+      link: 'https://riff.bandcamp.com/album/bandcamp-id',
+    });
+    const youtubeDisc = await addDisc({
+      name: 'YouTube album',
+      image: 'https://img.test/youtube.jpg',
+      link: 'https://youtu.be/youtube-id',
+    });
+    const statusDisc = await addDisc({
+      name: 'Status text',
+      image: 'https://img.test/status.jpg',
+      link: 'No se encontró el álbum',
+    });
+
+    const result = await service.findCurrentMonth(
+      new Date('2026-03-15T12:00:00.000Z'),
+    );
+    const discById = new Map(result.discs.map((disc) => [disc.id, disc]));
+
+    expect(discById.get(spotifyDisc)?.streamingUrl).toBe(
+      'https://open.spotify.com/album/spotify-id',
+    );
+    expect(discById.get(bandcampDisc)?.streamingUrl).toBe(
+      'https://riff.bandcamp.com/album/bandcamp-id',
+    );
+    expect(discById.get(youtubeDisc)?.streamingUrl).toBe(
+      'https://youtu.be/youtube-id',
+    );
+    expect(discById.get(statusDisc)).not.toHaveProperty('streamingUrl');
   });
 });

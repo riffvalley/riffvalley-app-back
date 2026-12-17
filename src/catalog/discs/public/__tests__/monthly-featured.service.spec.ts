@@ -167,9 +167,46 @@ describe('MonthlyFeaturedService', () => {
       '2027-01-01',
     ]);
   });
+
+  it.each([
+    [
+      'Spotify album links',
+      'https://open.spotify.com/album/spotify-id',
+      'https://open.spotify.com/album/spotify-id',
+    ],
+    [
+      'Bandcamp album links',
+      'https://riff.bandcamp.com/album/album-name',
+      'https://riff.bandcamp.com/album/album-name',
+    ],
+    [
+      'YouTube links',
+      'https://youtu.be/youtube-id',
+      'https://youtu.be/youtube-id',
+    ],
+    ['status text', 'No se encontró el álbum', undefined],
+    ['unsupported domains', 'https://example.test/album', undefined],
+    ['non-HTTPS links', 'http://open.spotify.com/album/id', undefined],
+  ])(
+    'includes only valid %s as streamingUrl',
+    async (_label, link, expected) => {
+      query.mockResolvedValue([row('linked', null, link ?? null)]);
+
+      const result = await service.findCurrentMonth(
+        new Date('2026-12-17T10:00:00.000Z'),
+      );
+
+      if (expected) {
+        expect(result.discs[0].streamingUrl).toBe(expected);
+      } else {
+        expect(result.discs[0]).not.toHaveProperty('streamingUrl');
+      }
+      expect(query.mock.calls[0][0]).toContain('d.link AS "discLink"');
+    },
+  );
 });
 
-function row(id: string, score: string | null) {
+function row(id: string, score: string | null, discLink: string | null = null) {
   return {
     id,
     artistName: 'Artist',
@@ -177,5 +214,6 @@ function row(id: string, score: string | null) {
     coverUrl: 'https://img.test/cover.jpg',
     genre: 'Rock',
     score,
+    discLink,
   };
 }
