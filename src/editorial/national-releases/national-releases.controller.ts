@@ -17,7 +17,10 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
-import { NationalReleasesService } from './national-releases.service';
+import {
+  CurrentMonthWithImagesResult,
+  NationalReleasesService,
+} from './national-releases.service';
 import { CreateNationalReleaseDto } from './dto/create-national-release.dto';
 import { UpdateNationalReleaseDto } from './dto/update-national-release.dto';
 import { LinkDiscDto } from './dto/link-disc.dto';
@@ -114,6 +117,11 @@ export class NationalReleasesController {
       this.parseIntegerQuery(month, 'month', 1, 12),
       this.parseIntegerQuery(year, 'year', MIN_RELEASE_YEAR, MAX_RELEASE_YEAR),
     );
+  }
+
+  @Get('public/current-month-with-images')
+  findCurrentMonthWithImages(): Promise<CurrentMonthWithImagesResult> {
+    return this.service.findCurrentMonthWithImages();
   }
 
   @Get('all')

@@ -15,6 +15,7 @@ describe('NationalReleasesService create mail contract', () => {
     genre: 'Rock',
     releaseDay: '2026-10-14',
     link: 'https://example.test/album',
+    image: 'https://images.example.test/cover.jpg',
   };
   const savedRelease: NationalRelease = {
     id: 'e77bcfc3-c8ae-4d21-8814-9381b97bd3dc',
