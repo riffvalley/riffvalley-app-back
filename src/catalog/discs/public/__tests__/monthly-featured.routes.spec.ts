@@ -20,6 +20,7 @@ describe('GET /api/discs/public/monthly-featured', () => {
         title: 'Release',
         coverUrl: 'https://img.test/cover.jpg',
         genre: 'Rock',
+        genreColor: '#123456',
         score: 8.25,
       },
     ],

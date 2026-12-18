@@ -22,6 +22,7 @@
       "title": "Disco",
       "coverUrl": "https://...",
       "genre": "Rock",
+      "genreColor": "#e46e8a",
       "score": 8.25,
       "streamingUrl": "https://open.spotify.com/album/..."
     }
@@ -29,7 +30,7 @@
 }
 ```
 
-`month` es el mes numérico (1–12) y `year` el año de `Europe/Madrid`. `discs` contiene de cero a cinco elementos. `coverUrl` siempre es una cadena no vacía: la consulta excluye imágenes `NULL`, vacías o compuestas solo por espacios y recorta espacios alrededor de las URLs restantes. `score` es la puntuación bayesiana de TopDiscs y solo está presente cuando el disco tiene Rates actuales válidas. `genre` sigue siendo nullable si no hay género asociado. `streamingUrl` solo se incluye si `Disc.link` contiene una URL HTTPS válida de Spotify, Bandcamp o YouTube; los enlaces vacíos, inválidos y mensajes de estado se omiten. No se devuelven contadores, relaciones ni datos por usuario.
+`month` es el mes numérico (1–12) y `year` el año de `Europe/Madrid`. `discs` contiene de cero a cinco elementos. `coverUrl` siempre es una cadena no vacía: la consulta excluye imágenes `NULL`, vacías o compuestas solo por espacios y recorta espacios alrededor de las URLs restantes. `score` es la puntuación bayesiana de TopDiscs y solo está presente cuando el disco tiene Rates actuales válidas. `genre` y `genreColor` son nullable si no hay género o color asociado; `genreColor` usa el color configurado para el género. `streamingUrl` solo se incluye si `Disc.link` contiene una URL HTTPS válida de Spotify, Bandcamp o YouTube; los enlaces vacíos, inválidos y mensajes de estado se omiten. No se devuelven contadores, relaciones ni datos por usuario.
 
 ## Auditoría y decisiones
 
