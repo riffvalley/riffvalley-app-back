@@ -35,6 +35,7 @@ describe('MonthlyFeaturedService', () => {
           title: 'rated-1',
           coverUrl: 'https://img.test/cover.jpg',
           genre: 'Rock',
+          genreColor: '#123456',
           score: 8.7,
         },
         {
@@ -43,6 +44,7 @@ describe('MonthlyFeaturedService', () => {
           title: 'rated-2',
           coverUrl: 'https://img.test/cover.jpg',
           genre: 'Rock',
+          genreColor: '#123456',
           score: 8.1,
         },
         {
@@ -51,6 +53,7 @@ describe('MonthlyFeaturedService', () => {
           title: 'featured-1',
           coverUrl: 'https://img.test/cover.jpg',
           genre: 'Rock',
+          genreColor: '#123456',
         },
         {
           id: 'random-1',
@@ -58,6 +61,7 @@ describe('MonthlyFeaturedService', () => {
           title: 'random-1',
           coverUrl: 'https://img.test/cover.jpg',
           genre: 'Rock',
+          genreColor: '#123456',
         },
         {
           id: 'random-2',
@@ -65,6 +69,7 @@ describe('MonthlyFeaturedService', () => {
           title: 'random-2',
           coverUrl: 'https://img.test/cover.jpg',
           genre: 'Rock',
+          genreColor: '#123456',
         },
       ],
     });
@@ -139,6 +144,7 @@ describe('MonthlyFeaturedService', () => {
     expect(sql).toContain('d.image IS NOT NULL');
     expect(sql).toContain("BTRIM(d.image) <> ''");
     expect(sql).toContain('BTRIM(d.image) AS "coverUrl"');
+    expect(sql).toContain('g.color AS "genreColor"');
     expect(sql.indexOf("BTRIM(d.image) <> ''")).toBeLessThan(
       sql.indexOf('), ranked_discs AS'),
     );
@@ -213,6 +219,7 @@ function row(id: string, score: string | null, discLink: string | null = null) {
     title: id,
     coverUrl: 'https://img.test/cover.jpg',
     genre: 'Rock',
+    genreColor: '#123456',
     score,
     discLink,
   };

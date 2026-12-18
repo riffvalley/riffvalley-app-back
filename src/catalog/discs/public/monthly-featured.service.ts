@@ -15,6 +15,7 @@ interface MonthlyFeaturedRow {
   title: string;
   coverUrl: string;
   genre: string | null;
+  genreColor: string | null;
   score: string | number | null;
   discLink: string | null;
 }
@@ -29,6 +30,7 @@ export interface MonthlyFeaturedDisc {
   title: string;
   coverUrl: string;
   genre: string | null;
+  genreColor: string | null;
   score?: number;
   streamingUrl?: string;
 }
@@ -53,7 +55,8 @@ export class MonthlyFeaturedService {
       `WITH ${CURRENT_RATES_CTE}, monthly_discs AS (
         SELECT d.id, d.name AS title, BTRIM(d.image) AS "coverUrl",
           d.link AS "discLink",
-          d."featured" AS featured, a.name AS "artistName", g.name AS genre
+          d."featured" AS featured, a.name AS "artistName", g.name AS genre,
+          g.color AS "genreColor"
         FROM disc d
         LEFT JOIN artist a ON a.id = d."artistId"
         LEFT JOIN genre g ON g.id = d."genreId"
@@ -74,6 +77,7 @@ export class MonthlyFeaturedService {
         GROUP BY vr."discId"
       ), ranked_discs AS (
         SELECT md.id, md."artistName", md.title, md."coverUrl", md.genre,
+          md."genreColor",
           md."discLink",
           drs."voteCount",
           CASE WHEN drs."voteCount" IS NULL THEN NULL
@@ -100,7 +104,8 @@ export class MonthlyFeaturedService {
         LEFT JOIN disc_rate_stats drs ON drs."discId" = md.id
         CROSS JOIN global_prior gp
       )
-      SELECT id, "artistName", title, "coverUrl", genre, score, "discLink"
+      SELECT id, "artistName", title, "coverUrl", genre, "genreColor", score,
+        "discLink"
       FROM ranked_discs
       ORDER BY selection_priority ASC, selection_position ASC
       LIMIT ${MONTHLY_FEATURED_LIMIT}`,
@@ -122,6 +127,7 @@ function mapMonthlyFeaturedRow(row: MonthlyFeaturedRow): MonthlyFeaturedDisc {
     title: row.title,
     coverUrl: row.coverUrl,
     genre: row.genre,
+    genreColor: row.genreColor,
   };
   if (row.score !== null) {
     disc.score = Number(row.score);
