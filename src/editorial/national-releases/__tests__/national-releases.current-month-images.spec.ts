@@ -71,8 +71,6 @@ describe('NationalReleasesService current-month image selection', () => {
       expect.stringContaining('ORDER BY RANDOM()'),
       ['2027-01-01', '2027-02-01'],
     );
-    expect(releaseRepository.query.mock.calls[0][0]).toContain(
-      'LIMIT 5',
-    );
+    expect(releaseRepository.query.mock.calls[0][0]).toContain('LIMIT 5');
   });
 });

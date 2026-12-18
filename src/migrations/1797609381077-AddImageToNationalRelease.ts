@@ -6,9 +6,7 @@ export class AddImageToNationalRelease1797609381077
   name = 'AddImageToNationalRelease1797609381077';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      'ALTER TABLE "national_release" ADD "image" text',
-    );
+    await queryRunner.query('ALTER TABLE "national_release" ADD "image" text');
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
