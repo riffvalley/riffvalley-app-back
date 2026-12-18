@@ -25,6 +25,30 @@ interface PendingMonthRow {
   month: number;
 }
 
+export interface CurrentMonthReleaseWithImage {
+  id: string;
+  artistName: string;
+  discName: string;
+  discType: DiscType;
+  genre: string;
+  releaseDay: string;
+  link: string | null;
+  image: string;
+}
+
+export interface CurrentMonthWithImagesResult {
+  month: number;
+  year: number;
+  releases: CurrentMonthReleaseWithImage[];
+}
+
+interface MadridMonthWindow {
+  month: number;
+  year: number;
+  firstDay: string;
+  firstDayNextMonth: string;
+}
+
 export type NationalReleaseAdminItem = NationalRelease & {
   suggestedDisc: Disc | null;
 };
@@ -143,6 +167,7 @@ export class NationalReleasesService {
       genre: r.genre,
       releaseDay: r.releaseDay,
       link: r.link,
+      image: r.image ?? r.disc?.image ?? null,
       discId: r.discId,
       disc: r.disc
         ? {
@@ -168,6 +193,32 @@ export class NationalReleasesService {
           }
         : null,
     }));
+  }
+
+  async findCurrentMonthWithImages(
+    now = new Date(),
+  ): Promise<CurrentMonthWithImagesResult> {
+    const monthWindow = getMadridMonthWindow(now);
+    const releases = await this.repo.query<CurrentMonthReleaseWithImage[]>(
+      `SELECT r.id, r."artistName", r."discName", r."discType", r.genre,
+        r."releaseDay", r.link,
+        COALESCE(NULLIF(BTRIM(r.image), ''), NULLIF(BTRIM(disc.image), '')) AS image
+      FROM national_release r
+      LEFT JOIN disc ON disc.id = r."discId"
+      WHERE r.approved = true
+        AND r."releaseDay" >= $1::date
+        AND r."releaseDay" < $2::date
+        AND COALESCE(NULLIF(BTRIM(r.image), ''), NULLIF(BTRIM(disc.image), '')) IS NOT NULL
+      ORDER BY RANDOM()
+      LIMIT 5`,
+      [monthWindow.firstDay, monthWindow.firstDayNextMonth],
+    );
+
+    return {
+      month: monthWindow.month,
+      year: monthWindow.year,
+      releases,
+    };
   }
 
   async findAllAdmin(
@@ -290,6 +341,7 @@ export class NationalReleasesService {
       approved: dto.approved ?? false,
       publishAt: dto.publishAt ? new Date(dto.publishAt) : null,
       link: dto.link ?? disc.link ?? null,
+      image: dto.image ?? disc.image ?? null,
     });
 
     return this.repo.save(release);
@@ -515,4 +567,21 @@ export class NationalReleasesService {
       driverError.constraint === 'UQ_national_release_artist_disc_type'
     );
   }
+}
+
+function getMadridMonthWindow(date: Date): MadridMonthWindow {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(date);
+  const values = new Map(parts.map(({ type, value }) => [type, value]));
+  const year = Number(values.get('year'));
+  const month = Number(values.get('month'));
+  const firstDay = `${year}-${String(month).padStart(2, '0')}-01`;
+  const firstDayNextMonth = new Date(Date.UTC(year, month, 1))
+    .toISOString()
+    .slice(0, 10);
+
+  return { month, year, firstDay, firstDayNextMonth };
 }
