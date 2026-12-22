@@ -19,6 +19,7 @@ import { RateVoteEvent } from '../../../community/rates/entities/rate-vote-event
 import { AuthSession } from '../../sessions/entities/auth-session.entity';
 import { AuthRefreshToken } from '../../sessions/entities/auth-refresh-token.entity';
 import { SessionsModule } from '../../sessions/sessions.module';
+import { CloudflareTurnstileIntegrationModule } from 'src/integrations/cloudflare-turnstile-integration/cloudflare-turnstile-integration.module';
 
 describe('AuthModule composition', () => {
   let moduleRef: TestingModule;
@@ -66,6 +67,7 @@ describe('AuthModule composition', () => {
         AuthorizationModule,
         SessionsModule,
         MailModule,
+        CloudflareTurnstileIntegrationModule,
       ]),
     );
     expect(imports).toContainEqual(

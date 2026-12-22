@@ -1,5 +1,6 @@
 import { PickType } from '@nestjs/mapped-types';
 import {
+  IsNotEmpty,
   IsString,
   Matches,
   MaxLength,
@@ -15,6 +16,8 @@ import {
   PASSWORD_POLICY_MESSAGE,
   PASSWORD_POLICY_PATTERN,
 } from '../passwords/password-policy';
+
+const TURNSTILE_TOKEN_MAX_LENGTH = 2048;
 
 function PasswordsMatch(
   passwordProperty: string,
@@ -50,4 +53,9 @@ export class PublicRegisterDto extends PickType(CreateUserDto, [
   @Matches(PASSWORD_POLICY_PATTERN, { message: PASSWORD_POLICY_MESSAGE })
   @PasswordsMatch('password', { message: 'Passwords do not match' })
   confirmPassword: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(TURNSTILE_TOKEN_MAX_LENGTH)
+  turnstileToken: string;
 }

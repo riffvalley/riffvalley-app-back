@@ -12,6 +12,7 @@ describe('PublicRegisterDto validation', () => {
       username: 'new-user',
       password: 'Password1',
       confirmPassword: 'Password1',
+      turnstileToken: 'turnstile-token',
     });
 
     await expect(validate(dto, validationOptions)).resolves.toHaveLength(0);
@@ -23,6 +24,7 @@ describe('PublicRegisterDto validation', () => {
       username: 'new-user',
       password: 'Password1',
       confirmPassword: 'Password2',
+      turnstileToken: 'turnstile-token',
     });
 
     const errors = await validate(dto, validationOptions);
@@ -36,6 +38,7 @@ describe('PublicRegisterDto validation', () => {
         email: 'new@example.test',
         username: 'new-user',
         password: 'Password1',
+        turnstileToken: 'turnstile-token',
       },
     ],
     [
@@ -45,6 +48,7 @@ describe('PublicRegisterDto validation', () => {
         username: 'new-user',
         password: 'Password1',
         confirmPassword: 'Password1',
+        turnstileToken: 'turnstile-token',
       },
     ],
     [
@@ -54,6 +58,7 @@ describe('PublicRegisterDto validation', () => {
         username: 'new-user',
         password: 'weak',
         confirmPassword: 'weak',
+        turnstileToken: 'turnstile-token',
       },
     ],
     [
@@ -63,6 +68,46 @@ describe('PublicRegisterDto validation', () => {
         username: 'abc',
         password: 'Password1',
         confirmPassword: 'Password1',
+        turnstileToken: 'turnstile-token',
+      },
+    ],
+    [
+      'missing turnstile token',
+      {
+        email: 'new@example.test',
+        username: 'new-user',
+        password: 'Password1',
+        confirmPassword: 'Password1',
+      },
+    ],
+    [
+      'empty turnstile token',
+      {
+        email: 'new@example.test',
+        username: 'new-user',
+        password: 'Password1',
+        confirmPassword: 'Password1',
+        turnstileToken: '',
+      },
+    ],
+    [
+      'oversized turnstile token',
+      {
+        email: 'new@example.test',
+        username: 'new-user',
+        password: 'Password1',
+        confirmPassword: 'Password1',
+        turnstileToken: 'a'.repeat(2049),
+      },
+    ],
+    [
+      'non-string turnstile token',
+      {
+        email: 'new@example.test',
+        username: 'new-user',
+        password: 'Password1',
+        confirmPassword: 'Password1',
+        turnstileToken: 123,
       },
     ],
   ])('rejects %s', async (_label, payload) => {
@@ -79,6 +124,7 @@ describe('PublicRegisterDto validation', () => {
         username: 'new-user',
         password: 'Password1',
         confirmPassword: 'Password1',
+        turnstileToken: 'turnstile-token',
         [field]:
           field === 'roles'
             ? [ValidRoles.superadmin]

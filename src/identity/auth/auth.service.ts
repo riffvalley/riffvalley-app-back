@@ -26,6 +26,7 @@ import {
   RefreshOperationAlreadyProcessedError,
   RefreshTokenReuseDetectedError,
 } from '../sessions/errors/sessions.errors';
+import { CloudflareTurnstileService } from 'src/integrations/cloudflare-turnstile-integration/cloudflare-turnstile.service';
 
 let dummyPasswordHash: string | undefined;
 
@@ -56,6 +57,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly sessionsService: SessionsService,
     private readonly configService: ConfigService,
+    private readonly cloudflareTurnstileService: CloudflareTurnstileService,
   ) {}
 
   async create(createUserDto: CreateUserDto) {
@@ -77,6 +79,10 @@ export class AuthService {
     if (createUserDto.password !== createUserDto.confirmPassword) {
       throw new BadRequestException('Passwords do not match');
     }
+
+    await this.cloudflareTurnstileService.verifyToken(
+      createUserDto.turnstileToken,
+    );
 
     const email = createUserDto.email.trim().toLocaleLowerCase('en-US');
     if (await this.usersService.isUsernameTaken(createUserDto.username)) {

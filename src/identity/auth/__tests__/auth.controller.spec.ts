@@ -401,6 +401,7 @@ describe('AuthController public registration', () => {
     username: 'New-User',
     password: 'Password1',
     confirmPassword: 'Password1',
+    turnstileToken: 'turnstile-token',
   };
 
   it('delegates public registration after enforcing IP and account limits', async () => {
