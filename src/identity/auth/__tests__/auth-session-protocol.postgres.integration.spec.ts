@@ -29,6 +29,7 @@ import {
 import { PasswordResetService } from '../password-reset/password-reset.service';
 import { PasswordResetIpRateLimitGuard } from '../rate-limiting/password-reset-ip-rate-limit.guard';
 import { CreateAuthRateLimitWindows1791980000000 } from '../../../migrations/1791980000000-CreateAuthRateLimitWindows';
+import { CloudflareTurnstileService } from 'src/integrations/cloudflare-turnstile-integration/cloudflare-turnstile.service';
 
 const enabled = process.env.AUTH_SESSION_HTTP_PG_INTEGRATION === '1';
 const integrationSuite = enabled ? describe : describe.skip;
@@ -241,6 +242,10 @@ integrationSuite(
         controllers: [AuthController],
         providers: [
           AuthService,
+          {
+            provide: CloudflareTurnstileService,
+            useValue: { verifyToken: jest.fn() },
+          },
           SessionsService,
           TypeOrmSessionsPersistence,
           { provide: DataSource, useValue: dataSource },

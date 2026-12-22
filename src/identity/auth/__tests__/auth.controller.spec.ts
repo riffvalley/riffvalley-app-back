@@ -63,6 +63,21 @@ describe('AuthController role contract', () => {
     ).toBeUndefined();
   });
 
+  it('exposes public registration without authentication or role metadata', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, prototype.registerPublic)).toBe(
+      'public-register',
+    );
+    expect(Reflect.getMetadata(METHOD_METADATA, prototype.registerPublic)).toBe(
+      1,
+    );
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, prototype.registerPublic),
+    ).toBeUndefined();
+    expect(
+      Reflect.getMetadata(META_MINIMUM_ROLE, prototype.registerPublic),
+    ).toBeUndefined();
+  });
+
   const readRoutes = [
     ['findAllRv', 'usersRv', ValidRoles.riffvalley],
     ['findUsersByRole', 'users/role/:role', ValidRoles.superadmin],
@@ -346,5 +361,129 @@ describe('AuthController refresh rejection diagnostics', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('AuthController public registration', () => {
+  function setup() {
+    const authService = {
+      create: jest.fn(),
+      registerPublic: jest.fn().mockResolvedValue({ ok: true }),
+    };
+    const authRateLimitService = {
+      consume: jest.fn().mockResolvedValue(null),
+    };
+    const response = { setHeader: jest.fn() };
+    const request = {
+      socket: { remoteAddress: '192.0.2.10' },
+      headers: {},
+    };
+    const controller = new AuthController(
+      authService as never,
+      {} as never,
+      {} as never,
+      { get: jest.fn() } as never,
+      {} as never,
+      authRateLimitService as never,
+      {} as never,
+    );
+    return {
+      controller,
+      authService,
+      authRateLimitService,
+      response,
+      request,
+    };
+  }
+
+  const publicDto = {
+    email: 'new@example.test',
+    username: 'New-User',
+    password: 'Password1',
+    confirmPassword: 'Password1',
+    turnstileToken: 'turnstile-token',
+  };
+
+  it('delegates public registration after enforcing IP and account limits', async () => {
+    const { controller, authService, authRateLimitService, response, request } =
+      setup();
+
+    await expect(
+      controller.registerPublic(publicDto, request as never, response as never),
+    ).resolves.toEqual({ ok: true });
+
+    expect(authRateLimitService.consume).toHaveBeenCalledWith([
+      {
+        scope: 'register_ip',
+        subject: '192.0.2.10',
+        limit: 10,
+        windowSeconds: 900,
+      },
+      {
+        scope: 'register_account',
+        subject: 'new-user',
+        limit: 3,
+        windowSeconds: 3600,
+      },
+    ]);
+    expect(authService.registerPublic).toHaveBeenCalledWith(publicDto);
+    expect(response.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'no-store',
+    );
+    expect(response.setHeader).toHaveBeenCalledWith('Pragma', 'no-cache');
+  });
+
+  it('returns 429 with Retry-After and does not create the account when limited', async () => {
+    const { controller, authService, authRateLimitService, response, request } =
+      setup();
+    authRateLimitService.consume.mockResolvedValueOnce(45);
+
+    await expect(
+      controller.registerPublic(publicDto, request as never, response as never),
+    ).rejects.toMatchObject({ status: 429 });
+
+    expect(response.setHeader).toHaveBeenCalledWith('Retry-After', '45');
+    expect(authService.registerPublic).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the rate limiter is unavailable', async () => {
+    const { controller, authService, authRateLimitService, response, request } =
+      setup();
+    authRateLimitService.consume.mockRejectedValueOnce(
+      new ServiceUnavailableException(
+        'Authentication controls are unavailable',
+      ),
+    );
+
+    await expect(
+      controller.registerPublic(publicDto, request as never, response as never),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(authService.registerPublic).not.toHaveBeenCalled();
+  });
+
+  it('preserves the existing private account creation route delegation', () => {
+    const { controller, authService } = setup();
+    const legacy = {
+      id: 'user-1',
+      username: 'legacy',
+      token: 'signed-token',
+    };
+    authService.create.mockReturnValue(legacy);
+
+    expect(
+      controller.create({
+        email: 'legacy@example.test',
+        username: 'legacy',
+        password: 'Password1',
+        image: undefined,
+      }),
+    ).toBe(legacy);
+    expect(authService.create).toHaveBeenCalledWith({
+      email: 'legacy@example.test',
+      username: 'legacy',
+      password: 'Password1',
+      image: undefined,
+    });
   });
 });

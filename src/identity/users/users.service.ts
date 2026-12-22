@@ -202,6 +202,15 @@ export class UsersService {
     return Boolean(await this.userRepository.findOne({ where: { username } }));
   }
 
+  async isEmailTaken(email: string): Promise<boolean> {
+    return Boolean(
+      await this.userRepository.findOne({
+        where: { email: email.trim().toLocaleLowerCase('en-US') },
+        select: { id: true },
+      }),
+    );
+  }
+
   async findAll(): Promise<User[]> {
     try {
       const users = await this.userRepository.find({
