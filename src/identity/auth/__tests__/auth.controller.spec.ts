@@ -422,7 +422,7 @@ describe('AuthController public registration', () => {
       {
         scope: 'register_account',
         subject: 'new-user',
-        limit: 3,
+        limit: 10,
         windowSeconds: 3600,
       },
     ]);
