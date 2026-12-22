@@ -88,6 +88,41 @@ describe('CloudflareTurnstileService', () => {
     );
   });
 
+  it('accepts a valid token issued for any configured hostname', async () => {
+    configValues[CLOUDFLARE_TURNSTILE_EXPECTED_HOSTNAME] =
+      'app.riffvalley.es, beta.riffvalley.es';
+    fetchMock.mockResolvedValue(
+      siteverifyResponse({ success: true, hostname: 'beta.riffvalley.es' }),
+    );
+
+    await expect(service.verifyToken('valid-turnstile-token')).resolves.toBe(
+      undefined,
+    );
+  });
+
+  it('rejects a valid token issued for a hostname outside the configured list', async () => {
+    configValues[CLOUDFLARE_TURNSTILE_EXPECTED_HOSTNAME] =
+      'app.riffvalley.es, beta.riffvalley.es';
+    fetchMock.mockResolvedValue(
+      siteverifyResponse({ success: true, hostname: 'preview.example' }),
+    );
+
+    await expect(
+      service.verifyToken('valid-turnstile-token'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('fails closed when the configured hostname list has no entries', async () => {
+    configValues[CLOUDFLARE_TURNSTILE_EXPECTED_HOSTNAME] = ' , ';
+    fetchMock.mockResolvedValue(
+      siteverifyResponse({ success: true, hostname: expectedHostname }),
+    );
+
+    await expect(
+      service.verifyToken('valid-turnstile-token'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('rejects an invalid token without exposing the token or secret', async () => {
     fetchMock.mockResolvedValue(
       siteverifyResponse({

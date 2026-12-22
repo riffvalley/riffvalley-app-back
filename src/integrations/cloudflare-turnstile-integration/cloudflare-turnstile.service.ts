@@ -48,7 +48,7 @@ export class CloudflareTurnstileService {
       throw this.invalidToken();
     }
 
-    const expectedHostname = this.expectedHostname();
+    const expectedHostnames = this.expectedHostnames();
     let response: Response;
     try {
       response = await fetch(CLOUDFLARE_TURNSTILE_SITEVERIFY_URL, {
@@ -90,20 +90,24 @@ export class CloudflareTurnstileService {
       throw this.invalidToken();
     }
 
-    if (expectedHostname) {
+    if (expectedHostnames !== null) {
       const actualHostname = result.hostname?.trim().toLowerCase();
-      if (!actualHostname || actualHostname !== expectedHostname) {
+      if (!actualHostname || !expectedHostnames.includes(actualHostname)) {
         throw this.invalidToken();
       }
     }
   }
 
-  private expectedHostname(): string | null {
+  private expectedHostnames(): string[] | null {
     const configured = this.configService
       .get<string>(CLOUDFLARE_TURNSTILE_EXPECTED_HOSTNAME)
-      ?.trim()
-      .toLowerCase();
-    return configured || null;
+      ?.trim();
+    if (!configured) return null;
+    return configured
+      .toLowerCase()
+      .split(',')
+      .map((hostname) => hostname.trim())
+      .filter((hostname) => hostname.length > 0);
   }
 
   private invalidToken(): BadRequestException {
