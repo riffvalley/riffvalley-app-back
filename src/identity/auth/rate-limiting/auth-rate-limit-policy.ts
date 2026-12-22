@@ -9,7 +9,7 @@ export type AuthRateLimitDimension = {
 export const AUTH_RATE_LIMIT_POLICY = {
   loginAccount: { limit: 5, windowSeconds: 15 * 60 },
   loginIp: { limit: 30, windowSeconds: 15 * 60 },
-  registerAccount: { limit: 3, windowSeconds: 60 * 60 },
+  registerAccount: { limit: 10, windowSeconds: 60 * 60 },
   registerIp: { limit: 10, windowSeconds: 15 * 60 },
   passwordResetRequestEmail: { limit: 3, windowSeconds: 15 * 60 },
   passwordResetRequestIp: { limit: 10, windowSeconds: 15 * 60 },
