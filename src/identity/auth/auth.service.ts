@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   ConflictException,
   Injectable,
@@ -12,6 +13,7 @@ import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'node:crypto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { LoginUserDto } from './dto/login-user.dto';
+import { PublicRegisterDto } from './dto/public-register.dto';
 import { AUTH_SESSION_MODE } from './dto/session-auth-contract.dto';
 import { User } from './entities/user.entity';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
@@ -67,6 +69,30 @@ export class AuthService {
         credentialVersion: user.credentialVersion ?? 0,
       }),
     };
+  }
+
+  async registerPublic(
+    createUserDto: PublicRegisterDto,
+  ): Promise<{ ok: true }> {
+    if (createUserDto.password !== createUserDto.confirmPassword) {
+      throw new BadRequestException('Passwords do not match');
+    }
+
+    const email = createUserDto.email.trim().toLocaleLowerCase('en-US');
+    if (await this.usersService.isUsernameTaken(createUserDto.username)) {
+      throw new BadRequestException('Username is already taken');
+    }
+    if (await this.usersService.isEmailTaken(email)) {
+      throw new BadRequestException('Email is already registered');
+    }
+
+    await this.usersService.createAccount({
+      email,
+      username: createUserDto.username,
+      password: createUserDto.password,
+      image: undefined,
+    });
+    return { ok: true };
   }
 
   /**

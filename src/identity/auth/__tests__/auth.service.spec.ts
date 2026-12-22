@@ -1,5 +1,6 @@
 import * as bcrypt from 'bcrypt';
 import {
+  BadRequestException,
   ForbiddenException,
   ConflictException,
   Logger,
@@ -30,6 +31,8 @@ describe('AuthService authentication', () => {
     findIdentityById: jest.fn(),
     findById: jest.fn(),
     findSessionProfileById: jest.fn(),
+    isEmailTaken: jest.fn(),
+    isUsernameTaken: jest.fn(),
     recordLogin: jest.fn(),
   } satisfies Pick<
     UsersService,
@@ -38,6 +41,8 @@ describe('AuthService authentication', () => {
     | 'findIdentityById'
     | 'findById'
     | 'findSessionProfileById'
+    | 'isEmailTaken'
+    | 'isUsernameTaken'
     | 'recordLogin'
   >;
   const jwtService = {
@@ -63,6 +68,8 @@ describe('AuthService authentication', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    usersService.isEmailTaken.mockResolvedValue(false);
+    usersService.isUsernameTaken.mockResolvedValue(false);
     usersService.recordLogin.mockResolvedValue(undefined);
     sessionsService.revokeSession.mockResolvedValue(true);
     for (const key of Object.keys(configValues)) delete configValues[key];
@@ -106,6 +113,74 @@ describe('AuthService authentication', () => {
       credentialVersion: 0,
     });
   });
+
+  it('creates a public account and returns only an ok response', async () => {
+    usersService.createAccount.mockResolvedValue(
+      Object.assign(new User(), {
+        id: 'user-2',
+        username: 'new-listener',
+        role: ValidRoles.user,
+      }),
+    );
+
+    await expect(
+      service.registerPublic({
+        email: 'NewListener@Example.Test',
+        username: 'new-listener',
+        password: 'Password1',
+        confirmPassword: 'Password1',
+      }),
+    ).resolves.toEqual({ ok: true });
+
+    expect(usersService.isUsernameTaken).toHaveBeenCalledWith('new-listener');
+    expect(usersService.isEmailTaken).toHaveBeenCalledWith(
+      'newlistener@example.test',
+    );
+    expect(usersService.createAccount).toHaveBeenCalledWith({
+      email: 'newlistener@example.test',
+      username: 'new-listener',
+      password: 'Password1',
+      image: undefined,
+    });
+    expect(jwtService.sign).not.toHaveBeenCalled();
+  });
+
+  it('rejects public registration when password confirmation does not match', async () => {
+    await expect(
+      service.registerPublic({
+        email: 'new@example.test',
+        username: 'new-listener',
+        password: 'Password1',
+        confirmPassword: 'Password2',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(usersService.isUsernameTaken).not.toHaveBeenCalled();
+    expect(usersService.isEmailTaken).not.toHaveBeenCalled();
+    expect(usersService.createAccount).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['username', true, false],
+    ['email', false, true],
+  ])(
+    'rejects public registration when %s is already taken',
+    async (_field, usernameTaken, emailTaken) => {
+      usersService.isUsernameTaken.mockResolvedValue(usernameTaken);
+      usersService.isEmailTaken.mockResolvedValue(emailTaken);
+
+      await expect(
+        service.registerPublic({
+          email: 'taken@example.test',
+          username: 'taken-user',
+          password: 'Password1',
+          confirmPassword: 'Password1',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(usersService.createAccount).not.toHaveBeenCalled();
+    },
+  );
 
   it('rotates through Sessions and signs a 15-minute access token', async () => {
     configValues.AUTH_SESSION_MODE_ENABLED = 'true';

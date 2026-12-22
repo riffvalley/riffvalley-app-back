@@ -29,6 +29,7 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { LoginUserDto } from './dto/login-user.dto';
+import { PublicRegisterDto } from './dto/public-register.dto';
 import {
   AUTH_SESSION_MODE_HEADER,
   AUTH_SESSION_MODE,
@@ -160,6 +161,22 @@ export class AuthController {
   @Post('register')
   create(@Body() createUserDto: CreateUserDto) {
     return this.authService.create(createUserDto);
+  }
+
+  @Post('public-register')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
+  async registerPublic(
+    @Body() body: PublicRegisterDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<{ ok: true }> {
+    this.setNoStoreHeaders(response);
+    await this.enforceRateLimit(
+      [this.registerIpLimit(request), this.registerAccountLimit(body.username)],
+      response,
+    );
+    return this.authService.registerPublic(body);
   }
 
   @Post('login')
@@ -604,12 +621,30 @@ export class AuthController {
     };
   }
 
+  private registerAccountLimit(username: string): AuthRateLimitDimension {
+    return {
+      scope: 'register_account',
+      subject: username.normalize('NFKC').trim().toLocaleLowerCase('en-US'),
+      limit: AUTH_RATE_LIMIT_POLICY.registerAccount.limit,
+      windowSeconds: AUTH_RATE_LIMIT_POLICY.registerAccount.windowSeconds,
+    };
+  }
+
   private loginIpLimit(request: Request | undefined): AuthRateLimitDimension {
     return {
       scope: 'login_ip',
       subject: this.clientAddress(request),
       limit: AUTH_RATE_LIMIT_POLICY.loginIp.limit,
       windowSeconds: AUTH_RATE_LIMIT_POLICY.loginIp.windowSeconds,
+    };
+  }
+
+  private registerIpLimit(request: Request): AuthRateLimitDimension {
+    return {
+      scope: 'register_ip',
+      subject: this.clientAddress(request),
+      limit: AUTH_RATE_LIMIT_POLICY.registerIp.limit,
+      windowSeconds: AUTH_RATE_LIMIT_POLICY.registerIp.windowSeconds,
     };
   }
 

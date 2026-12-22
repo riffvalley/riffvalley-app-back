@@ -399,6 +399,24 @@ describe('UsersService account and user flows', () => {
     });
   });
 
+  it('checks email uniqueness with the normalized email', async () => {
+    userRepository.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(makeUser({ id: 'user-1' }));
+
+    await expect(
+      service.isEmailTaken('  Listener@Example.Test '),
+    ).resolves.toBe(false);
+    await expect(service.isEmailTaken('Listener@Example.Test')).resolves.toBe(
+      true,
+    );
+
+    expect(userRepository.findOne).toHaveBeenNthCalledWith(1, {
+      where: { email: 'listener@example.test' },
+      select: { id: true },
+    });
+  });
+
   it('selects role and dashboard preferences explicitly for session restoration', async () => {
     const profile = makeUser({
       id: 'user-1',
