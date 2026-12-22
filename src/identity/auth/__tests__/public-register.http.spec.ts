@@ -1,5 +1,6 @@
 import {
   INestApplication,
+  Logger,
   ServiceUnavailableException,
   ValidationPipe,
 } from '@nestjs/common';
@@ -23,6 +24,7 @@ import { ActivityService } from '../../activity/activity.service';
 import { SessionsService } from '../../sessions/sessions.service';
 import { AuthRateLimitService } from '../rate-limiting/auth-rate-limit.service';
 import { PasswordResetService } from '../password-reset/password-reset.service';
+import { MailService } from 'src/communications/mail/mail.service';
 
 describe('public registration HTTP contract', () => {
   const originalFetch = global.fetch;
@@ -44,6 +46,9 @@ describe('public registration HTTP contract', () => {
   };
   const jwtService = {
     sign: jest.fn().mockReturnValue('legacy-signed-token'),
+  };
+  const mailService = {
+    sendPublicRegistrationNotification: jest.fn(),
   };
 
   const siteverifyResponse = (body: unknown, status = 200): Response =>
@@ -88,6 +93,7 @@ describe('public registration HTTP contract', () => {
         { provide: AuthRateLimitService, useValue: authRateLimitService },
         { provide: JwtService, useValue: jwtService },
         { provide: PasswordResetService, useValue: {} },
+        { provide: MailService, useValue: mailService },
       ],
     }).compile();
     app = moduleRef.createNestApplication();
@@ -126,6 +132,7 @@ describe('public registration HTTP contract', () => {
       }),
     );
     authRateLimitService.consume.mockResolvedValue(null);
+    mailService.sendPublicRegistrationNotification.mockResolvedValue(undefined);
   });
 
   it('registers publicly after Turnstile verification and returns only ok without user data or tokens', async () => {
@@ -152,6 +159,13 @@ describe('public registration HTTP contract', () => {
       password: 'Password1',
       image: undefined,
     });
+    expect(mailService.sendPublicRegistrationNotification).toHaveBeenCalledWith(
+      {
+        username: 'new-user',
+        email: 'new@example.test',
+        registeredAt: expect.any(Date),
+      },
+    );
     expect(jwtService.sign).not.toHaveBeenCalled();
     expect(
       authRateLimitService.consume.mock.calls[0]?.[0]?.map(
@@ -173,6 +187,9 @@ describe('public registration HTTP contract', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 
   it('rejects mismatched passwords and extra administrative fields', async () => {
@@ -188,6 +205,9 @@ describe('public registration HTTP contract', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid Turnstile token and never creates the account', async () => {
@@ -210,6 +230,9 @@ describe('public registration HTTP contract', () => {
     expect(usersService.isUsernameTaken).not.toHaveBeenCalled();
     expect(usersService.isEmailTaken).not.toHaveBeenCalled();
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
     expect(authRateLimitService.consume).toHaveBeenCalledTimes(1);
   });
 
@@ -227,6 +250,9 @@ describe('public registration HTTP contract', () => {
       .expect(400);
 
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 
   it('rejects a valid token issued for an unexpected hostname', async () => {
@@ -240,6 +266,9 @@ describe('public registration HTTP contract', () => {
       .expect(400);
 
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 
   it('returns 503 when Cloudflare Siteverify is unreachable', async () => {
@@ -254,6 +283,9 @@ describe('public registration HTTP contract', () => {
     expect(JSON.stringify(response.body)).not.toContain('fetch failed');
     expect(JSON.stringify(response.body)).not.toContain(turnstileSecret);
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 
   it('returns 503 when Cloudflare Siteverify times out', async () => {
@@ -268,6 +300,9 @@ describe('public registration HTTP contract', () => {
 
     expect(response.body).toMatchObject({ statusCode: 503 });
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 
   it('fails closed with 503 when the Turnstile secret is not configured', async () => {
@@ -281,6 +316,9 @@ describe('public registration HTTP contract', () => {
     expect(response.body).toMatchObject({ statusCode: 503 });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -303,6 +341,9 @@ describe('public registration HTTP contract', () => {
         .expect(400);
 
       expect(usersService.createAccount).not.toHaveBeenCalled();
+      expect(
+        mailService.sendPublicRegistrationNotification,
+      ).not.toHaveBeenCalled();
     },
   );
 
@@ -315,6 +356,9 @@ describe('public registration HTTP contract', () => {
     expect(limited.headers['retry-after']).toBe('37');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
 
     authRateLimitService.consume.mockRejectedValueOnce(
       new ServiceUnavailableException(
@@ -328,6 +372,46 @@ describe('public registration HTTP contract', () => {
     expect(unavailable.body).toMatchObject({ statusCode: 503 });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('keeps the public ok response when the registration notification fails', async () => {
+    const loggerError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation();
+    try {
+      mailService.sendPublicRegistrationNotification.mockRejectedValueOnce(
+        new Error('SMTP unavailable'),
+      );
+
+      const response = await request(app.getHttpServer())
+        .post('/api/auth/public-register')
+        .send(registrationPayload())
+        .expect(201);
+
+      expect(response.body).toEqual({ ok: true });
+      expect(usersService.createAccount).toHaveBeenCalled();
+      expect(
+        mailService.sendPublicRegistrationNotification,
+      ).toHaveBeenCalledTimes(1);
+    } finally {
+      loggerError.mockRestore();
+    }
+  });
+
+  it('does not send a notification when account creation fails', async () => {
+    usersService.createAccount.mockRejectedValueOnce(new Error('db down'));
+
+    await request(app.getHttpServer())
+      .post('/api/auth/public-register')
+      .send(registrationPayload())
+      .expect(500);
+
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 
   it('preserves the legacy POST /auth/register response with user data and token without Turnstile', async () => {
@@ -349,5 +433,8 @@ describe('public registration HTTP contract', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(usersService.isUsernameTaken).not.toHaveBeenCalled();
     expect(usersService.isEmailTaken).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
 });

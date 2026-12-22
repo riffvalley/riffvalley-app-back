@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   ConflictException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -27,6 +28,7 @@ import {
   RefreshTokenReuseDetectedError,
 } from '../sessions/errors/sessions.errors';
 import { CloudflareTurnstileService } from 'src/integrations/cloudflare-turnstile-integration/cloudflare-turnstile.service';
+import { MailService } from 'src/communications/mail/mail.service';
 
 let dummyPasswordHash: string | undefined;
 
@@ -52,12 +54,15 @@ export type SessionRefreshResult = {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     private readonly sessionsService: SessionsService,
     private readonly configService: ConfigService,
     private readonly cloudflareTurnstileService: CloudflareTurnstileService,
+    private readonly mailService: MailService,
   ) {}
 
   async create(createUserDto: CreateUserDto) {
@@ -98,6 +103,20 @@ export class AuthService {
       password: createUserDto.password,
       image: undefined,
     });
+
+    try {
+      await this.mailService.sendPublicRegistrationNotification({
+        username: createUserDto.username,
+        email,
+        registeredAt: new Date(),
+      });
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      this.logger.error(
+        `Error sending public registration notification (${errorName})`,
+      );
+    }
+
     return { ok: true };
   }
 

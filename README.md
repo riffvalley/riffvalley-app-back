@@ -38,6 +38,14 @@ Contrato y errores:
 
 Las peticiones a Siteverify tienen un timeout de 5 segundos y no se registran tokens ni secretos en logs. `POST /api/auth/register` permanece sin Turnstile ni cambios.
 
+### Notificación de nuevos registros
+
+Tras crear correctamente la cuenta, el backend envía un aviso interno con asunto `Nuevo registro en Riff Valley App` que incluye el nombre de usuario, el correo registrado y la fecha y hora del registro en `Europe/Madrid`. Reutiliza `MailService` y el destinatario configurado en `MAIL_TO`; si `MAIL_TO` no está definido, usa `contacto@riffvalley.es`, el destinatario histórico de las solicitudes de acceso.
+
+El envío es best-effort: si el proveedor SMTP falla, el error se registra mediante `Logger` sin incluir contraseñas, tokens ni datos sensibles, y la respuesta pública sigue siendo `{ "ok": true }`. No se envía ningún enlace de activación ni se exige verificación de correo. Tampoco se envía la notificación si falla la validación, Turnstile, la comprobación de unicidad o la creación de la cuenta, ni en la ruta legacy `POST /api/auth/register`.
+
+Variables existentes usadas por el correo: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS`, `MAIL_TO` y `MAIL_FROM_DEFAULT` (con fallback temporal a `MAIL_USER`). No se necesita ninguna variable nueva.
+
 1. Clonar proyecto
 2. `pnpm install --frozen-lockfile`
 
