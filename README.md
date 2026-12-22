@@ -28,7 +28,7 @@ Para iniciar el backend se necesita la configuración local descrita en `.env.te
 Variables de entorno:
 
 - `CLOUDFLARE_TURNSTILE_SECRET_KEY`: secreto de Siteverify. Obligatorio; si falta o está vacío, el registro público falla cerrado con `503`.
-- `CLOUDFLARE_TURNSTILE_EXPECTED_HOSTNAME`: hostname exacto que debe devolver Siteverify (sin esquema ni puerto). Es opcional; cuando está configurado, un hostname distinto o ausente rechaza el token.
+- `CLOUDFLARE_TURNSTILE_EXPECTED_HOSTNAME`: uno o varios hostnames exactos que puede devolver Siteverify, separados por coma (sin esquema ni puerto), por ejemplo `app.riffvalley.es,beta.riffvalley.es`. Es el hostname de la página donde se resuelve el widget Turnstile, no el del API. Es opcional; cuando está configurado, un hostname distinto o ausente rechaza el token.
 
 Contrato y errores:
 
