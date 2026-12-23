@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsString,
@@ -21,6 +22,10 @@ export class UpdateRoadmapObjectiveDto {
   @IsNotEmpty()
   @MaxLength(255)
   title?: string;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  completed?: boolean;
 
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsString()

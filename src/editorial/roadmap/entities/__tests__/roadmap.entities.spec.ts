@@ -43,15 +43,31 @@ describe('Roadmap ORM metadata', () => {
     expect(versionMetadata.tableName).toBe('roadmap_versions');
     expect(
       versionMetadata.columns.map((column) => column.propertyName),
-    ).toEqual(['id', 'yearId', 'name', 'order']);
+    ).toEqual(['id', 'yearId', 'name', 'order', 'targetDate']);
     expect(versionMetadata.primaryColumns[0].primaryKeyConstraintName).toBe(
       'PK_roadmap_versions',
     );
+    expect(
+      versionMetadata.columns.find(
+        (column) => column.propertyName === 'targetDate',
+      ),
+    ).toMatchObject({
+      type: 'date',
+      isNullable: true,
+    });
 
     expect(objectiveMetadata.tableName).toBe('roadmap_objectives');
     expect(
       objectiveMetadata.columns.map((column) => column.propertyName),
-    ).toEqual(['id', 'versionId', 'title', 'description', 'labelId', 'order']);
+    ).toEqual([
+      'id',
+      'versionId',
+      'title',
+      'description',
+      'labelId',
+      'order',
+      'completed',
+    ]);
     expect(objectiveMetadata.primaryColumns[0].primaryKeyConstraintName).toBe(
       'PK_roadmap_objectives',
     );
@@ -62,6 +78,15 @@ describe('Roadmap ORM metadata', () => {
     ).toMatchObject({
       type: 'uuid',
       isNullable: true,
+    });
+    expect(
+      objectiveMetadata.columns.find(
+        (column) => column.propertyName === 'completed',
+      ),
+    ).toMatchObject({
+      type: 'boolean',
+      default: false,
+      isNullable: false,
     });
 
     expect(labelMetadata.tableName).toBe('roadmap_labels');

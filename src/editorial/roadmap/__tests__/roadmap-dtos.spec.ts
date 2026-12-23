@@ -73,12 +73,62 @@ describe('Roadmap DTO validation', () => {
     ).not.toHaveLength(0);
   });
 
+  it('validates optional nullable version target dates as real calendar dates', async () => {
+    expect(
+      await errorsFor(CreateRoadmapVersionDto, {
+        name: 'v1.0',
+        targetDate: '2026-10-01',
+      }),
+    ).toHaveLength(0);
+    expect(
+      await errorsFor(CreateRoadmapVersionDto, {
+        name: 'v1.0',
+        targetDate: null,
+      }),
+    ).toHaveLength(0);
+    expect(
+      await errorsFor(CreateRoadmapVersionDto, { name: 'v1.0' }),
+    ).toHaveLength(0);
+
+    for (const targetDate of [
+      '',
+      '2026-2-1',
+      '2026-02-30',
+      '2026-13-01',
+      '2026-10-01T00:00:00.000Z',
+      'not-a-date',
+      20261001,
+    ]) {
+      expect(
+        await errorsFor(CreateRoadmapVersionDto, {
+          name: 'v1.0',
+          targetDate,
+        }),
+      ).not.toHaveLength(0);
+    }
+
+    expect(
+      await errorsFor(UpdateRoadmapVersionDto, { targetDate: null }),
+    ).toHaveLength(0);
+    expect(
+      await errorsFor(UpdateRoadmapVersionDto, {
+        targetDate: '2026-12-31',
+      }),
+    ).toHaveLength(0);
+    expect(
+      await errorsFor(UpdateRoadmapVersionDto, {
+        targetDate: '2026-02-30',
+      }),
+    ).not.toHaveLength(0);
+  });
+
   it('validates objective fields, nullable label ids, and order positions', async () => {
     const valid = {
       title: '  Public roadmap  ',
       description: 'Publish the roadmap in the app',
       labelId,
       order: 0,
+      completed: false,
     };
     const parsed = plainToInstance(CreateRoadmapObjectiveDto, valid);
     expect(await validate(parsed)).toHaveLength(0);
@@ -88,9 +138,15 @@ describe('Roadmap DTO validation', () => {
       await errorsFor(CreateRoadmapObjectiveDto, {
         ...valid,
         labelId: null,
+        completed: true,
         order: undefined,
       }),
     ).toHaveLength(0);
+    for (const completed of ['true', 1, null]) {
+      expect(
+        await errorsFor(CreateRoadmapObjectiveDto, { ...valid, completed }),
+      ).not.toHaveLength(0);
+    }
     for (const title of ['', '  ', null, undefined, 'x'.repeat(256)]) {
       expect(
         await errorsFor(CreateRoadmapObjectiveDto, { ...valid, title }),
@@ -118,6 +174,17 @@ describe('Roadmap DTO validation', () => {
     expect(
       await errorsFor(UpdateRoadmapObjectiveDto, { labelId: null }),
     ).toHaveLength(0);
+    expect(
+      await errorsFor(UpdateRoadmapObjectiveDto, { completed: true }),
+    ).toHaveLength(0);
+    expect(
+      await errorsFor(UpdateRoadmapObjectiveDto, { completed: false }),
+    ).toHaveLength(0);
+    for (const completed of [null, 'true', 1]) {
+      expect(
+        await errorsFor(UpdateRoadmapObjectiveDto, { completed }),
+      ).not.toHaveLength(0);
+    }
     expect(
       await errorsFor(UpdateRoadmapObjectiveDto, { labelId }),
     ).toHaveLength(0);

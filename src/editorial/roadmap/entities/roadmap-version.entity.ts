@@ -44,6 +44,9 @@ export class RoadmapVersion {
   @Column('integer')
   order: number;
 
+  @Column({ type: 'date', nullable: true })
+  targetDate: string | null;
+
   @OneToMany(() => RoadmapObjective, (objective) => objective.version, {
     eager: false,
   })
