@@ -225,7 +225,7 @@ describe('RatesFeaturedDiscService', () => {
     await service.selectForUser('user-id', 2027, 'Europe/Madrid');
     const sql = repositories.eventQuery.mock.calls[0][0];
     expect(sql).toContain('MAX("occurredAt") AS "eligibleAt"');
-    expect(sql).toContain('GROUP BY "discId"');
+    expect(sql).toContain('GROUP BY "userId", "discId"');
     expect(sql).toContain("event.event_type = 'set'");
     expect(sql).toContain('event.previous_value IS NULL');
     expect(sql).toContain('event.new_value IS NOT NULL');

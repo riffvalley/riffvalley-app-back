@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Riff Valley – Lanzamientos Nacionales
  * Description: Muestra los lanzamientos nacionales desde la API de Riff Valley.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Author: Riff Valley
  */
 
@@ -140,8 +140,13 @@ function rv_render_month( array $releases, int $month, int $year ): string {
                         $type  = $r['discType'] ?? '';
                         $label = $rv_type_labels[ $type ] ?? strtoupper( $type );
                         $link  = $r['link'] ?? '';
+                        $linked_disc = is_array( $r['disc'] ?? null ) ? $r['disc'] : array();
+                        $image = $r['image'] ?? $linked_disc['image'] ?? '';
                     ?>
                     <li class="rv-item">
+                        <?php if ( is_string( $image ) && '' !== $image ) : ?>
+                        <img class="rv-item__image" src="<?php echo esc_url( $image ); ?>" alt="Portada de <?php echo esc_attr( $r['discName'] ?? '' ); ?>" loading="lazy" />
+                        <?php endif; ?>
                         <span class="rv-item__genre">[<?php echo esc_html( $r['genre'] ?? '' ); ?>]</span>
                         <span class="rv-item__artist"><?php echo esc_html( $r['artistName'] ?? '' ); ?></span>
                         <span class="rv-item__sep">—</span>
@@ -302,6 +307,11 @@ function rv_disc_block_html( int $n ): string {
                 <label>Enlace (Spotify, YouTube, Bandcamp…)</label>
                 <input type="url" name="discs[<?php echo $i; ?>][link]" class="form-control" placeholder="https://open.spotify.com/…" />
             </div>
+
+            <div class="form-group">
+                <label>Imagen de portada (URL, opcional)</label>
+                <input type="url" name="discs[<?php echo $i; ?>][image]" class="form-control" placeholder="https://…/portada.jpg" />
+            </div>
         </fieldset>
     </div>
     <?php
@@ -326,6 +336,7 @@ function rv_releases_css(): string {
 .rv-item { display: flex; flex-wrap: wrap; align-items: center; gap: .2em .4em; padding: .3em 0; border-bottom: 1px solid rgba(0,0,0,.06); line-height: 1.4; font-size: 1em; }
 .rv-item:last-child { border-bottom: none; }
 .rv-item__genre  { color: #888; }
+.rv-item__image  { width: 3.5rem; height: 3.5rem; flex: 0 0 3.5rem; border-radius: .25rem; object-fit: cover; }
 .rv-item__artist { font-weight: 700; }
 .rv-item__sep    { opacity: .4; font-weight: 700; }
 .rv-item__disc   { font-weight: 700; }
@@ -423,6 +434,7 @@ document.addEventListener("DOMContentLoaded", function () {
             var relDay   = b.querySelector("[name*='releaseDay']").value;
             var pubAt    = b.querySelector("[name*='publishAt']").value;
             var link     = b.querySelector("[name*='link']").value.trim();
+            var image    = b.querySelector("[name*='image']").value.trim();
 
             if (!discName || !relDay) {
                 showError("El nombre y la fecha de lanzamiento son obligatorios en todos los bloques.");
@@ -436,6 +448,7 @@ document.addEventListener("DOMContentLoaded", function () {
             var entry = { artistName: artistName, genre: genre, discName: discName, discType: discType, releaseDay: relDay };
             if (pubAt) entry.publishAt = pubAt;
             if (link)  entry.link = link;
+            if (image) entry.image = image;
             payload.push(entry);
         }
 
@@ -500,6 +513,8 @@ document.addEventListener("DOMContentLoaded", function () {
             '<input type="date" name="discs[' + i + '][publishAt]" class="form-control" min="2025-01-01" /></div>' +
             '<div class="form-group"><label>Enlace (Spotify, YouTube, Bandcamp\u2026)</label>' +
             '<input type="url" name="discs[' + i + '][link]" class="form-control" placeholder="https://open.spotify.com/\u2026" /></div>' +
+            '<div class="form-group"><label>Imagen de portada (URL, opcional)</label>' +
+            '<input type="url" name="discs[' + i + '][image]" class="form-control" placeholder="https://…/portada.jpg" /></div>' +
             '</fieldset></div>';
     }
 });

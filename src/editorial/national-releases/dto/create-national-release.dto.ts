@@ -39,4 +39,9 @@ export class CreateNationalReleaseDto {
   @IsOptional()
   @MaxLength(500)
   link?: string;
+
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  @IsOptional()
+  @MaxLength(2000)
+  image?: string;
 }

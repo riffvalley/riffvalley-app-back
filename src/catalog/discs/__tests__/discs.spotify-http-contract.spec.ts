@@ -5,6 +5,7 @@ import { UserRoleGuard } from 'src/identity/auth/guards/user-role/user-role.guar
 import { DiscsController } from '../discs.controller';
 import { DiscsService } from '../discs.service';
 import { DiscListService } from '../list/disc-list.service';
+import { MonthlyFeaturedService } from '../public/monthly-featured.service';
 
 describe('DiscsController Spotify album contracts', () => {
   let app;
@@ -21,6 +22,10 @@ describe('DiscsController Spotify album contracts', () => {
       providers: [
         { provide: DiscsService, useValue: discsService },
         { provide: DiscListService, useValue: { findAll: jest.fn() } },
+        {
+          provide: MonthlyFeaturedService,
+          useValue: { findCurrentMonth: jest.fn() },
+        },
       ],
     })
       .overrideGuard(UserRoleGuard)

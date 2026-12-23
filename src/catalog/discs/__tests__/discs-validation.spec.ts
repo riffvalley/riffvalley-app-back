@@ -8,6 +8,7 @@ import { DiscsController } from '../discs.controller';
 import { DiscsService } from '../discs.service';
 import { RandomQueryDto } from '../dto/random-query.dto';
 import { DiscListService } from '../list/disc-list.service';
+import { MonthlyFeaturedService } from '../public/monthly-featured.service';
 
 describe('DiscsController write validation', () => {
   const validationPipe = new ValidationPipe({
@@ -39,6 +40,10 @@ describe('DiscsController write validation', () => {
       providers: [
         { provide: DiscsService, useValue: service },
         { provide: DiscListService, useValue: { findAll: jest.fn() } },
+        {
+          provide: MonthlyFeaturedService,
+          useValue: { findCurrentMonth: jest.fn() },
+        },
       ],
     })
       .overrideGuard(UserRoleGuard)

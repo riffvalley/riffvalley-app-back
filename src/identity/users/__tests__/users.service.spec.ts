@@ -399,6 +399,24 @@ describe('UsersService account and user flows', () => {
     });
   });
 
+  it('checks email uniqueness with the normalized email', async () => {
+    userRepository.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(makeUser({ id: 'user-1' }));
+
+    await expect(
+      service.isEmailTaken('  Listener@Example.Test '),
+    ).resolves.toBe(false);
+    await expect(service.isEmailTaken('Listener@Example.Test')).resolves.toBe(
+      true,
+    );
+
+    expect(userRepository.findOne).toHaveBeenNthCalledWith(1, {
+      where: { email: 'listener@example.test' },
+      select: { id: true },
+    });
+  });
+
   it('selects role and dashboard preferences explicitly for session restoration', async () => {
     const profile = makeUser({
       id: 'user-1',
@@ -442,6 +460,52 @@ describe('UsersService account and user flows', () => {
     expect(userRepository.findOne).toHaveBeenCalledWith({
       where: { id: 'user-1' },
       select: { id: true, role: true, isActive: true },
+    });
+  });
+
+  it('selects only public profile fields and hides inactive accounts', async () => {
+    const createdAt = new Date('2024-06-01T00:00:00.000Z');
+    userRepository.findOne
+      .mockResolvedValueOnce(
+        makeUser({
+          id: 'user-1',
+          username: 'listener',
+          image: null,
+          createdAt,
+          isActive: true,
+          email: 'private@example.test',
+          role: ValidRoles.superadmin,
+          notes: 'private note',
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeUser({
+          id: 'user-2',
+          username: 'inactive',
+          isActive: false,
+        }),
+      );
+
+    await expect(
+      service.findActivePublicProfileUser('user-1'),
+    ).resolves.toEqual({
+      id: 'user-1',
+      username: 'listener',
+      image: null,
+      createdAt,
+    });
+    await expect(
+      service.findActivePublicProfileUser('user-2'),
+    ).resolves.toBeNull();
+    expect(userRepository.findOne).toHaveBeenNthCalledWith(1, {
+      where: { id: 'user-1' },
+      select: {
+        id: true,
+        username: true,
+        image: true,
+        createdAt: true,
+        isActive: true,
+      },
     });
   });
 

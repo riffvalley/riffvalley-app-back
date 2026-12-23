@@ -28,6 +28,8 @@ import { RatesDashboardSummaryService } from '../stats/rates-dashboard-summary.s
 import { RatesArtistLastfmController } from '../lastfm/rates-artist-lastfm.controller';
 import { RatesArtistLastfmService } from '../lastfm/rates-artist-lastfm.service';
 import { RatesDiscListReader } from '../disc-list/rates-disc-list.reader';
+import { PublicProfileController } from '../public-profile/public-profile.controller';
+import { PublicProfileService } from '../public-profile/public-profile.service';
 
 describe('RatesModule characterization', () => {
   let moduleRef: TestingModule;
@@ -64,6 +66,8 @@ describe('RatesModule characterization', () => {
   it('resolves the controller, services and repositories through RatesModule', () => {
     expect(moduleRef.get(RatesController)).toBeDefined();
     expect(moduleRef.get(RatesArtistLastfmController)).toBeDefined();
+    expect(moduleRef.get(PublicProfileController)).toBeDefined();
+    expect(moduleRef.get(PublicProfileService)).toBeDefined();
     expect(moduleRef.get(RatesArtistLastfmService)).toBeDefined();
     expect(moduleRef.get(RatesService)).toBeDefined();
     expect(moduleRef.get(RatesStatsService)).toBeDefined();

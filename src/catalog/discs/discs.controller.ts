@@ -32,13 +32,20 @@ import {
   DiscListSuggestionsQueryDto,
 } from './list/dto/disc-list-contracts.dto';
 import { DiscListService } from './list/disc-list.service';
+import { MonthlyFeaturedService } from './public/monthly-featured.service';
 
 @Controller('discs')
 export class DiscsController {
   constructor(
     private readonly discsServices: DiscsService,
     private readonly discListService: DiscListService,
+    private readonly monthlyFeaturedService: MonthlyFeaturedService,
   ) {}
+
+  @Get('public/monthly-featured')
+  findMonthlyFeatured() {
+    return this.monthlyFeaturedService.findCurrentMonth();
+  }
 
   @Post()
   @Auth(ValidRoles.riffvalley)

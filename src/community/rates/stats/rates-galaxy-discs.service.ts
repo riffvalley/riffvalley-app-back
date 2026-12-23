@@ -5,6 +5,9 @@ import { Rate } from '../entities/rate.entity';
 import { RateVoteEvent } from '../entities/rate-vote-event.entity';
 import { RatesStatsRatedDiscDto } from '../dto/rates-user-stats.dto';
 import { getCurrentScorePopulationQuery } from './helpers/current-score-population-query';
+import { PublicProfileAlbumDto } from '../public-profile/dto/public-profile-response.dto';
+import { PUBLIC_PROFILE_BLOCK_MAX_LIMIT } from '../public-profile/dto/public-profile-query.dto';
+import { mapPublicProfileAlbum } from '../public-profile/helpers/map-public-profile-album';
 
 interface GalaxyDiscRow {
   id: string;
@@ -15,6 +18,15 @@ interface GalaxyDiscRow {
   genreId: string | null;
   genreName: string | null;
   genreColor: string | null;
+}
+
+interface PublicProfileGalaxyDiscRow {
+  discId: string;
+  title: string;
+  coverUrl: string | null;
+  artistId: string | null;
+  artistName: string | null;
+  rate: string | number;
 }
 
 @Injectable()
@@ -63,6 +75,51 @@ export class RatesGalaxyDiscsService {
     );
 
     return rows.map(mapGalaxyDisc);
+  }
+
+  async selectForPublicProfile(
+    userId: string,
+    year: number,
+    limit: number,
+  ): Promise<PublicProfileAlbumDto[]> {
+    if (typeof userId !== 'string' || userId.trim().length === 0) {
+      throw new BadRequestException('A user is required for galaxy discs.');
+    }
+    if (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > PUBLIC_PROFILE_BLOCK_MAX_LIMIT
+    ) {
+      throw new BadRequestException('Public profile album limit must be 1–12.');
+    }
+
+    const population = getCurrentScorePopulationQuery(userId, year);
+    const repository =
+      population.repository === 'rate'
+        ? this.rateRepository
+        : this.eventRepository;
+    const limitParameter = population.parameters.length + 1;
+    const rows = await repository.query<PublicProfileGalaxyDiscRow[]>(
+      `WITH ${population.ctes}
+      SELECT disc.id AS "discId", disc.name AS title,
+        disc.image AS "coverUrl",
+        artist.id AS "artistId", artist.name AS "artistName",
+        current_scores."currentRate" AS rate
+      FROM current_scores
+      INNER JOIN disc ON disc.id = current_scores."discId"
+      LEFT JOIN artist ON artist.id = disc."artistId"
+      WHERE current_scores."currentRate" IS NOT NULL
+        AND current_scores."currentRate" >= 0
+        AND current_scores."currentRate" <= 10
+      ORDER BY current_scores."currentRate" DESC,
+        disc.name ASC, disc.id ASC
+      LIMIT $${limitParameter}`,
+      [...population.parameters, limit],
+    );
+
+    return rows.map((row) =>
+      mapPublicProfileAlbum({ ...row, rating: row.rate }),
+    );
   }
 }
 

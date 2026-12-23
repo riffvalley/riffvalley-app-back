@@ -23,6 +23,7 @@ import { TopDiscOptionsQueryDto } from '../dto/top-disc-options-query.dto';
 import { DiscsController } from '../discs.controller';
 import { DiscsService } from '../discs.service';
 import { DiscListService } from '../list/disc-list.service';
+import { MonthlyFeaturedService } from '../public/monthly-featured.service';
 import {
   DiscListOptionsQueryDto,
   DiscListQueryDto,
@@ -82,6 +83,7 @@ describe('DiscsController baseline', () => {
   let moduleRef: TestingModule;
   let discsService: ServiceMock;
   let discListService: DiscListServiceMock;
+  let findMonthlyFeatured: jest.Mock<Promise<unknown>, []>;
 
   beforeEach(async () => {
     discsService = {
@@ -103,11 +105,16 @@ describe('DiscsController baseline', () => {
       findOptions: jest.fn(),
       findSuggestions: jest.fn(),
     };
+    findMonthlyFeatured = jest.fn();
     moduleRef = await Test.createTestingModule({
       controllers: [DiscsController],
       providers: [
         { provide: DiscsService, useValue: discsService },
         { provide: DiscListService, useValue: discListService },
+        {
+          provide: MonthlyFeaturedService,
+          useValue: { findCurrentMonth: findMonthlyFeatured },
+        },
       ],
     })
       .overrideGuard(UserRoleGuard)
@@ -143,6 +150,20 @@ describe('DiscsController baseline', () => {
     await expect(controller.findDiscList(dto, user)).resolves.toBe(response);
     expect(discListService.findAll).toHaveBeenCalledWith(dto, user);
     expect(discListService.findAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes the monthly selection publicly and delegates to its reader', async () => {
+    const handler = DiscsController.prototype.findMonthlyFeatured;
+    const response = { month: 12, year: 2026, discs: [] };
+    findMonthlyFeatured.mockResolvedValue(response);
+
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(
+      'public/monthly-featured',
+    );
+    expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(0);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler) ?? []).toHaveLength(0);
+    await expect(controller.findMonthlyFeatured()).resolves.toBe(response);
+    expect(findMonthlyFeatured).toHaveBeenCalledTimes(1);
   });
 
   it('registers authenticated suggestions separately from the paginated list contract', async () => {

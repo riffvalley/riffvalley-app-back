@@ -21,6 +21,31 @@ pnpm run verify
 
 Para iniciar el backend se necesita la configuración local descrita en `.env.template` y PostgreSQL disponible. Las pruebas unitarias y `verify` no aplican migraciones ni deben conectarse a producción.
 
+## Registro público y Cloudflare Turnstile
+
+`POST /api/auth/public-register` exige un token válido de Cloudflare Turnstile en el campo `turnstileToken`. El backend lo verifica contra `https://challenges.cloudflare.com/turnstile/v0/siteverify` antes de comprobar la unicidad de usuario o correo y crear la cuenta. La respuesta satisfactoria se mantiene en `{ "ok": true }`.
+
+Variables de entorno:
+
+- `CLOUDFLARE_TURNSTILE_SECRET_KEY`: secreto de Siteverify. Obligatorio; si falta o está vacío, el registro público falla cerrado con `503`.
+- `CLOUDFLARE_TURNSTILE_EXPECTED_HOSTNAME`: uno o varios hostnames exactos que puede devolver Siteverify, separados por coma (sin esquema ni puerto), por ejemplo `app.riffvalley.es,beta.riffvalley.es`. Es el hostname de la página donde se resuelve el widget Turnstile, no el del API. Es opcional; cuando está configurado, un hostname distinto o ausente rechaza el token.
+
+Contrato y errores:
+
+- `400 Bad Request`: payload inválido, contraseñas distintas, usuario/correo ya registrado, o token rechazado por Turnstile (inválido, caducado, reutilizado o de hostname no esperado). El mensaje de verificación es genérico y no expone tokens ni secretos.
+- `429 Too Many Requests`: límite de intentos existente, con `Retry-After`.
+- `503 Service Unavailable`: secreto ausente, error de red, timeout, respuesta incorrecta de Siteverify o error interno de Cloudflare. No se crea la cuenta.
+
+Las peticiones a Siteverify tienen un timeout de 5 segundos y no se registran tokens ni secretos en logs. `POST /api/auth/register` permanece sin Turnstile ni cambios.
+
+### Notificación de nuevos registros
+
+Tras crear correctamente la cuenta, el backend envía un aviso interno con asunto `Nuevo registro en Riff Valley App` que incluye el nombre de usuario, el correo registrado y la fecha y hora del registro en `Europe/Madrid`. Reutiliza `MailService` y el destinatario configurado en `MAIL_TO`; si `MAIL_TO` no está definido, usa `contacto@riffvalley.es`, el destinatario histórico de las solicitudes de acceso.
+
+El envío es best-effort: si el proveedor SMTP falla, el error se registra mediante `Logger` sin incluir contraseñas, tokens ni datos sensibles, y la respuesta pública sigue siendo `{ "ok": true }`. No se envía ningún enlace de activación ni se exige verificación de correo. Tampoco se envía la notificación si falla la validación, Turnstile, la comprobación de unicidad o la creación de la cuenta, ni en la ruta legacy `POST /api/auth/register`.
+
+Variables existentes usadas por el correo: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS`, `MAIL_TO` y `MAIL_FROM_DEFAULT` (con fallback temporal a `MAIL_USER`). No se necesita ninguna variable nueva.
+
 1. Clonar proyecto
 2. `pnpm install --frozen-lockfile`
 

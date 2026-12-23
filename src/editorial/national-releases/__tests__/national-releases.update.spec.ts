@@ -34,6 +34,7 @@ describe('NationalReleasesService duplicate handling', () => {
     releaseDay: new Date('2026-10-20'),
     publishAt: null,
     link: null,
+    image: null,
     approved: false,
     discId: null,
     disc: null,

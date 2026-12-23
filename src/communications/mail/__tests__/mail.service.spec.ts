@@ -58,6 +58,60 @@ describe('MailService', () => {
     expect(sendMail.mock.calls[0][0].html).toContain('<td>NewUser</td>');
   });
 
+  it('composes the public registration notification with username, email and registration time', async () => {
+    await service.sendPublicRegistrationNotification({
+      username: 'NewUser',
+      email: 'new@test.invalid',
+      registeredAt: new Date('2026-12-22T09:05:30Z'),
+    });
+
+    expect(sendMail).toHaveBeenCalledWith({
+      from: '"Riff Valley" <contact@test.invalid>',
+      replyTo: 'contact@test.invalid',
+      to: 'notifications@test.invalid',
+      subject: 'Nuevo registro en Riff Valley App',
+      text: expect.stringContaining('Usuario: NewUser'),
+      html: expect.stringContaining('<td>NewUser</td>'),
+    });
+    const [{ html, text }] = sendMail.mock.calls[0];
+    expect(html).toContain('<td>new@test.invalid</td>');
+    expect(html).toContain('22 dic 2026, 10:05:30');
+    expect(text).toContain('Email: new@test.invalid');
+    expect(text).toContain('Fecha de registro: 22 dic 2026, 10:05:30');
+  });
+
+  it('falls back to the historical access notification recipient when MAIL_TO is absent', async () => {
+    delete process.env.MAIL_TO;
+
+    await service.sendPublicRegistrationNotification({
+      username: 'NewUser',
+      email: 'new@test.invalid',
+      registeredAt: new Date('2026-12-22T09:05:30Z'),
+    });
+
+    expect(sendMail.mock.calls[0][0].to).toBe('contacto@riffvalley.es');
+  });
+
+  it('escapes public registration fields in HTML and propagates transport errors', async () => {
+    const error = new Error('SMTP unavailable');
+    sendMail.mockRejectedValueOnce(error);
+
+    await expect(
+      service.sendPublicRegistrationNotification({
+        username: '<b>User</b>',
+        email: '"new"@test.invalid',
+        registeredAt: new Date('2026-12-22T09:05:30Z'),
+      }),
+    ).rejects.toBe(error);
+
+    const [{ html, text }] = sendMail.mock.calls[0];
+    expect(html).not.toContain('<b>User</b>');
+    expect(html).not.toContain('"new"@test.invalid');
+    expect(html).toContain('&lt;b&gt;User&lt;/b&gt;');
+    expect(html).toContain('&quot;new&quot;@test.invalid');
+    expect(text).toContain('Usuario: <b>User</b>');
+  });
+
   it('sends password reset in escaped HTML and plain text without swallowing SMTP errors', async () => {
     const resetUrl = 'https://app.riffvalley.es/reset-password#token=a&b';
     sendMail.mockResolvedValueOnce({

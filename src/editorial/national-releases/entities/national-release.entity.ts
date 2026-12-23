@@ -41,6 +41,9 @@ export class NationalRelease {
   @Column({ type: 'varchar', length: 500, nullable: true })
   link: string | null;
 
+  @Column('text', { nullable: true })
+  image: string | null;
+
   @Column({ type: 'boolean', default: false })
   approved: boolean;
 

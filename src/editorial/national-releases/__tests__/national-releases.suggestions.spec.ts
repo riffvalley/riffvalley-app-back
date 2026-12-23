@@ -49,6 +49,7 @@ describe('NationalReleasesService admin suggestion batching', () => {
     releaseDay: new Date('2026-05-01'),
     publishAt: null,
     link: null,
+    image: null,
     approved: false,
     discId,
     disc: null,

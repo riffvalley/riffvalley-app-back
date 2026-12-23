@@ -22,6 +22,7 @@ describe('RiffValleyPlaylist HTTP ownership', () => {
       'remove',
       'findFestivals',
       'findGenres',
+      'findPublicFeatured',
       'findRandomGenrePlaylist',
       'createContent',
     ]) {

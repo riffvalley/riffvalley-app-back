@@ -1,5 +1,6 @@
 import * as bcrypt from 'bcrypt';
 import {
+  BadRequestException,
   ForbiddenException,
   ConflictException,
   Logger,
@@ -18,6 +19,8 @@ import {
   RefreshOperationAlreadyProcessedError,
   RefreshTokenReuseDetectedError,
 } from '../../sessions/errors/sessions.errors';
+import { CloudflareTurnstileService } from 'src/integrations/cloudflare-turnstile-integration/cloudflare-turnstile.service';
+import { MailService } from 'src/communications/mail/mail.service';
 
 function makeUser(values: Partial<User>): User {
   return Object.assign(new User(), values);
@@ -30,6 +33,8 @@ describe('AuthService authentication', () => {
     findIdentityById: jest.fn(),
     findById: jest.fn(),
     findSessionProfileById: jest.fn(),
+    isEmailTaken: jest.fn(),
+    isUsernameTaken: jest.fn(),
     recordLogin: jest.fn(),
   } satisfies Pick<
     UsersService,
@@ -38,6 +43,8 @@ describe('AuthService authentication', () => {
     | 'findIdentityById'
     | 'findById'
     | 'findSessionProfileById'
+    | 'isEmailTaken'
+    | 'isUsernameTaken'
     | 'recordLogin'
   >;
   const jwtService = {
@@ -55,6 +62,12 @@ describe('AuthService authentication', () => {
     SessionsService,
     'createSession' | 'revokeSession' | 'rotateRefreshToken'
   >;
+  const cloudflareTurnstileService = {
+    verifyToken: jest.fn(),
+  } satisfies Pick<CloudflareTurnstileService, 'verifyToken'>;
+  const mailService = {
+    sendPublicRegistrationNotification: jest.fn(),
+  } satisfies Pick<MailService, 'sendPublicRegistrationNotification'>;
   const configValues: Record<string, string | undefined> = {};
   const configService = {
     get: jest.fn((key: string) => configValues[key]),
@@ -63,14 +76,20 @@ describe('AuthService authentication', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    usersService.isEmailTaken.mockResolvedValue(false);
+    usersService.isUsernameTaken.mockResolvedValue(false);
     usersService.recordLogin.mockResolvedValue(undefined);
     sessionsService.revokeSession.mockResolvedValue(true);
+    cloudflareTurnstileService.verifyToken.mockResolvedValue(undefined);
+    mailService.sendPublicRegistrationNotification.mockResolvedValue(undefined);
     for (const key of Object.keys(configValues)) delete configValues[key];
     service = new AuthService(
       usersService as never,
       jwtService as never,
       sessionsService as never,
       configService as never,
+      cloudflareTurnstileService as never,
+      mailService as never,
     );
   });
 
@@ -105,7 +124,214 @@ describe('AuthService authentication', () => {
       role: ValidRoles.user,
       credentialVersion: 0,
     });
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
   });
+
+  it('creates a public account and returns only an ok response', async () => {
+    usersService.createAccount.mockResolvedValue(
+      Object.assign(new User(), {
+        id: 'user-2',
+        username: 'new-listener',
+        role: ValidRoles.user,
+      }),
+    );
+
+    await expect(
+      service.registerPublic({
+        email: 'NewListener@Example.Test',
+        username: 'new-listener',
+        password: 'Password1',
+        confirmPassword: 'Password1',
+        turnstileToken: 'turnstile-token',
+      }),
+    ).resolves.toEqual({ ok: true });
+
+    expect(cloudflareTurnstileService.verifyToken).toHaveBeenCalledWith(
+      'turnstile-token',
+    );
+    expect(usersService.isUsernameTaken).toHaveBeenCalledWith('new-listener');
+    expect(usersService.isEmailTaken).toHaveBeenCalledWith(
+      'newlistener@example.test',
+    );
+    expect(usersService.createAccount).toHaveBeenCalledWith({
+      email: 'newlistener@example.test',
+      username: 'new-listener',
+      password: 'Password1',
+      image: undefined,
+    });
+    expect(mailService.sendPublicRegistrationNotification).toHaveBeenCalledWith(
+      {
+        username: 'new-listener',
+        email: 'newlistener@example.test',
+        registeredAt: expect.any(Date),
+      },
+    );
+    expect(usersService.createAccount.mock.invocationCallOrder[0]).toBeLessThan(
+      mailService.sendPublicRegistrationNotification.mock
+        .invocationCallOrder[0],
+    );
+    expect(jwtService.sign).not.toHaveBeenCalled();
+  });
+
+  it('keeps public registration successful and logs safely when notification delivery fails', async () => {
+    const loggerError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation();
+    try {
+      usersService.createAccount.mockResolvedValue(
+        Object.assign(new User(), {
+          id: 'user-4',
+          username: 'notify-listener',
+          role: ValidRoles.user,
+        }),
+      );
+      mailService.sendPublicRegistrationNotification.mockRejectedValueOnce(
+        new Error(
+          'SMTP unavailable for Password1 and turnstile-token notify@example.test',
+        ),
+      );
+
+      await expect(
+        service.registerPublic({
+          email: 'notify@example.test',
+          username: 'notify-listener',
+          password: 'Password1',
+          confirmPassword: 'Password1',
+          turnstileToken: 'turnstile-token',
+        }),
+      ).resolves.toEqual({ ok: true });
+
+      expect(loggerError).toHaveBeenCalledWith(
+        'Error sending public registration notification (Error)',
+      );
+      const logged = JSON.stringify(loggerError.mock.calls);
+      expect(logged).not.toContain('Password1');
+      expect(logged).not.toContain('turnstile-token');
+      expect(logged).not.toContain('notify@example.test');
+      expect(logged).not.toContain('SMTP unavailable');
+    } finally {
+      loggerError.mockRestore();
+    }
+  });
+
+  it('rejects public registration when password confirmation does not match', async () => {
+    await expect(
+      service.registerPublic({
+        email: 'new@example.test',
+        username: 'new-listener',
+        password: 'Password1',
+        confirmPassword: 'Password2',
+        turnstileToken: 'turnstile-token',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(cloudflareTurnstileService.verifyToken).not.toHaveBeenCalled();
+    expect(usersService.isUsernameTaken).not.toHaveBeenCalled();
+    expect(usersService.isEmailTaken).not.toHaveBeenCalled();
+    expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('verifies Turnstile before checking uniqueness or creating the account', async () => {
+    usersService.createAccount.mockResolvedValue(
+      Object.assign(new User(), {
+        id: 'user-3',
+        username: 'verified-listener',
+        role: ValidRoles.user,
+      }),
+    );
+
+    await service.registerPublic({
+      email: 'verified@example.test',
+      username: 'verified-listener',
+      password: 'Password1',
+      confirmPassword: 'Password1',
+      turnstileToken: 'turnstile-token',
+    });
+
+    expect(
+      cloudflareTurnstileService.verifyToken.mock.invocationCallOrder[0],
+    ).toBeLessThan(usersService.isUsernameTaken.mock.invocationCallOrder[0]);
+    expect(
+      cloudflareTurnstileService.verifyToken.mock.invocationCallOrder[0],
+    ).toBeLessThan(usersService.createAccount.mock.invocationCallOrder[0]);
+  });
+
+  it('does not check uniqueness or create an account when Turnstile rejects the token', async () => {
+    cloudflareTurnstileService.verifyToken.mockRejectedValue(
+      new BadRequestException('Verification token is not valid'),
+    );
+
+    await expect(
+      service.registerPublic({
+        email: 'blocked@example.test',
+        username: 'blocked-listener',
+        password: 'Password1',
+        confirmPassword: 'Password1',
+        turnstileToken: 'invalid-turnstile-token',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(usersService.isUsernameTaken).not.toHaveBeenCalled();
+    expect(usersService.isEmailTaken).not.toHaveBeenCalled();
+    expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('does not check uniqueness or create an account when Turnstile is unavailable', async () => {
+    cloudflareTurnstileService.verifyToken.mockRejectedValue(
+      new ServiceUnavailableException('Verification service is not available'),
+    );
+
+    await expect(
+      service.registerPublic({
+        email: 'blocked@example.test',
+        username: 'blocked-listener',
+        password: 'Password1',
+        confirmPassword: 'Password1',
+        turnstileToken: 'turnstile-token',
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    expect(usersService.isUsernameTaken).not.toHaveBeenCalled();
+    expect(usersService.isEmailTaken).not.toHaveBeenCalled();
+    expect(usersService.createAccount).not.toHaveBeenCalled();
+    expect(
+      mailService.sendPublicRegistrationNotification,
+    ).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['username', true, false],
+    ['email', false, true],
+  ])(
+    'rejects public registration when %s is already taken',
+    async (_field, usernameTaken, emailTaken) => {
+      usersService.isUsernameTaken.mockResolvedValue(usernameTaken);
+      usersService.isEmailTaken.mockResolvedValue(emailTaken);
+
+      await expect(
+        service.registerPublic({
+          email: 'taken@example.test',
+          username: 'taken-user',
+          password: 'Password1',
+          confirmPassword: 'Password1',
+          turnstileToken: 'turnstile-token',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(usersService.createAccount).not.toHaveBeenCalled();
+      expect(
+        mailService.sendPublicRegistrationNotification,
+      ).not.toHaveBeenCalled();
+    },
+  );
 
   it('rotates through Sessions and signs a 15-minute access token', async () => {
     configValues.AUTH_SESSION_MODE_ENABLED = 'true';

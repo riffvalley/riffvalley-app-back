@@ -166,9 +166,9 @@ export class SpotifyPlaylistArtistSyncService {
     if (!association) {
       throw new NotFoundException('Artist is not in this playlist');
     }
-    if (association.status !== PlaylistArtistSyncStatus.FAILED) {
+    if (association.status === PlaylistArtistSyncStatus.SYNCING) {
       throw new BadRequestException(
-        'Solo se pueden elegir canciones manualmente para artistas con error',
+        'No se pueden elegir canciones mientras el artista se está sincronizando',
       );
     }
     return this.searchArtistTracks(artistId, query);
@@ -236,7 +236,7 @@ export class SpotifyPlaylistArtistSyncService {
     );
   }
 
-  async replaceFailedFestivalArtistTracks(
+  async replaceFestivalArtistTracks(
     riffValleyPlaylistId: string,
     artistId: string,
     spotifyTrackIds: string[],
@@ -247,9 +247,9 @@ export class SpotifyPlaylistArtistSyncService {
     if (!existing) {
       throw new NotFoundException('Artist is not in this playlist');
     }
-    if (existing.status !== PlaylistArtistSyncStatus.FAILED) {
+    if (existing.status === PlaylistArtistSyncStatus.SYNCING) {
       throw new BadRequestException(
-        'Solo se pueden elegir canciones manualmente para artistas con error',
+        'No se pueden elegir canciones mientras el artista se está sincronizando',
       );
     }
     return this.saveManualArtistTracks(
@@ -258,6 +258,7 @@ export class SpotifyPlaylistArtistSyncService {
       spotifyTrackIds,
       'festival',
       existing,
+      true,
     );
   }
 
@@ -323,6 +324,7 @@ export class SpotifyPlaylistArtistSyncService {
     spotifyTrackIds: string[],
     playlistType: 'festival' | 'genre',
     current?: RiffValleyPlaylistArtist,
+    allowEmptyFestivalSelection = false,
   ) {
     const [riffValleyPlaylist, artist] = await Promise.all([
       playlistType === 'genre'
@@ -339,7 +341,7 @@ export class SpotifyPlaylistArtistSyncService {
       (spotifyTrackIds.length !== 2 || uniqueTrackCount !== 2);
     const invalidFestivalSelection =
       playlistType === 'festival' &&
-      (spotifyTrackIds.length < 1 ||
+      ((!allowEmptyFestivalSelection && spotifyTrackIds.length < 1) ||
         spotifyTrackIds.length > 10 ||
         uniqueTrackCount !== spotifyTrackIds.length);
     if (invalidGenreSelection) {
@@ -374,10 +376,9 @@ export class SpotifyPlaylistArtistSyncService {
 
     try {
       const accessToken = await this.getValidAccessToken();
-      const response = await this.spotifyAccountApi.getTracks(
-        accessToken,
-        spotifyTrackIds,
-      );
+      const response = spotifyTrackIds.length
+        ? await this.spotifyAccountApi.getTracks(accessToken, spotifyTrackIds)
+        : [];
       const fetchedTracks = response.filter((track): track is SpotifyTrack =>
         Boolean(track),
       );

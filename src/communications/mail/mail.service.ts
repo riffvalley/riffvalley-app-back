@@ -11,6 +11,12 @@ export interface NationalReleaseNotification {
   link?: string;
 }
 
+export interface PublicRegistrationNotification {
+  username: string;
+  email: string;
+  registeredAt: Date;
+}
+
 export function escapeMailHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
     const escaped: Record<string, string> = {
@@ -107,6 +113,47 @@ export class MailService {
       this.logger.error('Error sending access request email', error);
       throw error;
     }
+  }
+
+  async sendPublicRegistrationNotification(
+    notification: PublicRegistrationNotification,
+  ): Promise<void> {
+    const subject = 'Nuevo registro en Riff Valley App';
+    const registeredAt = notification.registeredAt.toLocaleString('es-ES', {
+      dateStyle: 'medium',
+      timeStyle: 'medium',
+      timeZone: 'Europe/Madrid',
+    });
+    const username = escapeMailHtml(notification.username);
+    const email = escapeMailHtml(notification.email);
+    const safeRegisteredAt = escapeMailHtml(registeredAt);
+    const recipient = process.env.MAIL_TO?.trim() || 'contacto@riffvalley.es';
+
+    const html = `
+      <h2>Nuevo registro en Riff Valley App</h2>
+      <p>Se ha creado una nueva cuenta desde el registro público.</p>
+      <table cellpadding="8" cellspacing="0" border="1" style="border-collapse:collapse;">
+        <tr><td><strong>Usuario</strong></td><td>${username}</td></tr>
+        <tr><td><strong>Email</strong></td><td>${email}</td></tr>
+        <tr><td><strong>Fecha de registro</strong></td><td>${safeRegisteredAt}</td></tr>
+      </table>
+    `;
+    const text = [
+      'Nuevo registro en Riff Valley App',
+      '',
+      'Se ha creado una nueva cuenta desde el registro público.',
+      `Usuario: ${notification.username}`,
+      `Email: ${notification.email}`,
+      `Fecha de registro: ${registeredAt}`,
+    ].join('\n');
+
+    await this.smtpTransport.sendMail({
+      ...this.mailSender.getHeaders('administrative-notification'),
+      to: recipient,
+      subject,
+      text,
+      html,
+    });
   }
 
   async sendNationalReleaseNotification(

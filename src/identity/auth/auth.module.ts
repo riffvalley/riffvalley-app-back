@@ -10,6 +10,7 @@ import { SessionsModule } from '../sessions/sessions.module';
 import { AuthRateLimitService } from './rate-limiting/auth-rate-limit.service';
 import { PasswordResetService } from './password-reset/password-reset.service';
 import { MailModule } from 'src/communications/mail/mail.module';
+import { CloudflareTurnstileIntegrationModule } from 'src/integrations/cloudflare-turnstile-integration/cloudflare-turnstile-integration.module';
 import { PasswordResetOutboxWorker } from './password-reset/password-reset-outbox.worker';
 import { PasswordResetIpRateLimitGuard } from './rate-limiting/password-reset-ip-rate-limit.guard';
 
@@ -24,6 +25,7 @@ import { PasswordResetIpRateLimitGuard } from './rate-limiting/password-reset-ip
   ],
   imports: [
     ConfigModule,
+    CloudflareTurnstileIntegrationModule,
     UsersModule,
     ActivityModule,
     AuthorizationModule,

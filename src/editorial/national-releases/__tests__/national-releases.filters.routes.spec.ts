@@ -12,6 +12,7 @@ describe('NationalReleasesController query filters', () => {
   const service = {
     findAll: jest.fn(),
     findAllPublic: jest.fn(),
+    findCurrentMonthWithImages: jest.fn(),
     findAllAdmin: jest.fn(),
   };
 
@@ -25,6 +26,11 @@ describe('NationalReleasesController query filters', () => {
     jest.clearAllMocks();
     service.findAll.mockResolvedValue([]);
     service.findAllPublic.mockResolvedValue([]);
+    service.findCurrentMonthWithImages.mockResolvedValue({
+      month: 12,
+      year: 2026,
+      releases: [],
+    });
     service.findAllAdmin.mockResolvedValue({ data: [], pendingMonths: [] });
 
     const moduleRef = await Test.createTestingModule({
@@ -87,6 +93,16 @@ describe('NationalReleasesController query filters', () => {
       undefined,
       true,
     );
+  });
+
+  it('exposes the public current-month releases with images endpoint', async () => {
+    const response = { month: 12, year: 2026, releases: [] };
+
+    await request(app.getHttpServer())
+      .get('/api/national-releases/public/current-month-with-images')
+      .expect(200, response);
+
+    expect(service.findCurrentMonthWithImages).toHaveBeenCalledTimes(1);
   });
 
   it.each([

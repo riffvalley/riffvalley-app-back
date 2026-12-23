@@ -31,9 +31,8 @@ export class ReplacePlaylistArtistTracksDto {
   spotifyTrackIds: string[];
 }
 
-export class ReplaceFailedFestivalArtistTracksDto {
+export class ReplaceFestivalArtistTracksDto {
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(10)
   @ArrayUnique()
   @IsString({ each: true })

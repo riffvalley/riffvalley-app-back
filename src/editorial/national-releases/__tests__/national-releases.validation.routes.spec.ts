@@ -63,7 +63,10 @@ describe('NationalReleasesController create body validation', () => {
   });
 
   it('preserves singular creation route and response', async () => {
-    const dto = validRelease();
+    const dto = {
+      ...validRelease(),
+      image: 'https://images.example.test/cover.jpg',
+    };
     const response = { id: 'release-1', ...dto };
 
     await request(app.getHttpServer())
@@ -79,6 +82,7 @@ describe('NationalReleasesController create body validation', () => {
     ['invalid enum', { ...validRelease(), discType: 'compilation' }],
     ['invalid date', { ...validRelease(), releaseDay: 'not-a-date' }],
     ['invalid URL', { ...validRelease(), link: 'not-a-url' }],
+    ['invalid image URL', { ...validRelease(), image: 'not-a-url' }],
     ['unknown property', { ...validRelease(), unexpected: true }],
   ])(
     'rejects singular creation with %s before calling the service',

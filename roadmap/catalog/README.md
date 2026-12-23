@@ -18,6 +18,7 @@ C-TOP-7, C-TOP-A1 y C-TOP-B1 completadas. La ruta oficial `/topDiscs` devuelve h
 
 ## Documentos actuales
 
+- [GUIA-B01 — Selección pública mensual](monthly-releases-banner.md) — contrato, elegibilidad local, ranking y estado de revisión del endpoint para el banner WordPress.
 - [Roadmap de Catalog](catalog.md) — ownership, planificación de Artists, Countries, Genres, Import, Last.fm Catalog, Overview y Discs. Conserva decisiones, tareas e historial.
 - [MEDIA — Búsqueda y matching musical](music-search-matching.md) — MEDIA-3b.6b completada para Catalog y MEDIA-3b.7 completada sin índices nuevos; Requests y Excel mantienen P1 pendientes y 3b.6 global sigue abierta. [Auditoría de duplicados](music-search-duplicates-audit.md), [política](music-search-normalization.md), [diseño SQL y mediciones](music-search-sql-design.md); MEDIA-3b.8 y MEDIA-4–MEDIA-6/8 pendientes, MEDIA-7 descartada.
 - [CAT-DISC-3b — Contratos de DiscList](cat-disc-3b-contratos-disc-list.md) — arquitectura de fachada, DTOs, tipos, ownership y seguridad.

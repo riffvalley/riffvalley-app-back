@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { In, QueryFailedError, Repository } from 'typeorm';
 import { NationalRelease, DiscType } from './entities/national-release.entity';
 import { CreateNationalReleaseDto } from './dto/create-national-release.dto';
 import { UpdateNationalReleaseDto } from './dto/update-national-release.dto';
@@ -14,6 +14,7 @@ import { MailService } from '../../communications/mail/mail.service';
 import { Disc } from '../../catalog/discs/entities/disc.entity';
 import { normalizeMusicName } from '../../catalog/shared/music-name/normalize-music-name';
 import { buildDiscSuggestionQuery } from './helpers/build-disc-suggestion-query';
+import { formatReleaseDay } from './helpers/format-release-day';
 
 interface SuggestedDiscCandidate {
   releaseId: string;
@@ -22,6 +23,30 @@ interface SuggestedDiscCandidate {
 
 interface PendingMonthRow {
   month: number;
+}
+
+export interface CurrentMonthReleaseWithImage {
+  id: string;
+  artistName: string;
+  discName: string;
+  discType: DiscType;
+  genre: string;
+  releaseDay: string;
+  link: string | null;
+  image: string;
+}
+
+export interface CurrentMonthWithImagesResult {
+  month: number;
+  year: number;
+  releases: CurrentMonthReleaseWithImage[];
+}
+
+interface MadridMonthWindow {
+  month: number;
+  year: number;
+  firstDay: string;
+  firstDayNextMonth: string;
 }
 
 export type NationalReleaseAdminItem = NationalRelease & {
@@ -142,6 +167,7 @@ export class NationalReleasesService {
       genre: r.genre,
       releaseDay: r.releaseDay,
       link: r.link,
+      image: r.image ?? r.disc?.image ?? null,
       discId: r.discId,
       disc: r.disc
         ? {
@@ -167,6 +193,32 @@ export class NationalReleasesService {
           }
         : null,
     }));
+  }
+
+  async findCurrentMonthWithImages(
+    now = new Date(),
+  ): Promise<CurrentMonthWithImagesResult> {
+    const monthWindow = getMadridMonthWindow(now);
+    const releases = await this.repo.query<CurrentMonthReleaseWithImage[]>(
+      `SELECT r.id, r."artistName", r."discName", r."discType", r.genre,
+        r."releaseDay", r.link,
+        COALESCE(NULLIF(BTRIM(r.image), ''), NULLIF(BTRIM(disc.image), '')) AS image
+      FROM national_release r
+      LEFT JOIN disc ON disc.id = r."discId"
+      WHERE r.approved = true
+        AND r."releaseDay" >= $1::date
+        AND r."releaseDay" < $2::date
+        AND COALESCE(NULLIF(BTRIM(r.image), ''), NULLIF(BTRIM(disc.image), '')) IS NOT NULL
+      ORDER BY RANDOM()
+      LIMIT 5`,
+      [monthWindow.firstDay, monthWindow.firstDayNextMonth],
+    );
+
+    return {
+      month: monthWindow.month,
+      year: monthWindow.year,
+      releases,
+    };
   }
 
   async findAllAdmin(
@@ -289,9 +341,92 @@ export class NationalReleasesService {
       approved: dto.approved ?? false,
       publishAt: dto.publishAt ? new Date(dto.publishAt) : null,
       link: dto.link ?? disc.link ?? null,
+      image: dto.image ?? disc.image ?? null,
     });
 
     return this.repo.save(release);
+  }
+
+  async syncNationalDiscsMonth(month: number, year: number) {
+    const start = new Date(Date.UTC(year, month - 1, 1));
+    const end = new Date(Date.UTC(year, month, 1));
+    const discs = await this.discRepo
+      .createQueryBuilder('disc')
+      .leftJoinAndSelect('disc.artist', 'artist')
+      .leftJoinAndSelect('artist.country', 'country')
+      .leftJoinAndSelect('disc.genre', 'genre')
+      .where('disc.releaseDate >= :start AND disc.releaseDate < :end', {
+        start,
+        end,
+      })
+      .andWhere('country.name = :countryName', { countryName: 'España' })
+      .orderBy('disc.releaseDate', 'ASC')
+      .addOrderBy('disc.name', 'ASC')
+      .getMany();
+
+    const linked = discs.length
+      ? await this.repo.find({
+          where: { discId: In(discs.map(({ id }) => id)) },
+        })
+      : [];
+    const linkedByDiscId = new Map(
+      linked.flatMap((release) =>
+        release.discId ? [[release.discId, release] as const] : [],
+      ),
+    );
+    const created: NationalRelease[] = [];
+    const linkedExisting: NationalRelease[] = [];
+    const errors: { discId: string; discName: string; message: string }[] = [];
+
+    for (const disc of discs) {
+      const existingLinked = linkedByDiscId.get(disc.id);
+      if (existingLinked) {
+        errors.push({
+          discId: disc.id,
+          discName: disc.name,
+          message: `El disco ${disc.name} ya tiene una National Release`,
+        });
+        continue;
+      }
+
+      const discType = disc.ep ? DiscType.EP : DiscType.ALBUM;
+      if (!disc.releaseDate) continue;
+      const artistName = disc.artist?.name ?? '';
+      const existingUnlinked = await this.repo
+        .createQueryBuilder('r')
+        .where('r.discId IS NULL')
+        .andWhere('LOWER(r.artistName) = LOWER(:artistName)', { artistName })
+        .andWhere('LOWER(r.discName) = LOWER(:discName)', {
+          discName: disc.name,
+        })
+        .andWhere('r.discType = :discType', { discType })
+        .getOne();
+
+      if (existingUnlinked) {
+        existingUnlinked.discId = disc.id;
+        existingUnlinked.disc = disc;
+        linkedExisting.push(await this.repo.save(existingUnlinked));
+        continue;
+      }
+
+      created.push(
+        await this.createFromDisc({
+          discId: disc.id,
+          releaseDay: formatReleaseDay(disc.releaseDate),
+          approved: false,
+          discType,
+        }),
+      );
+    }
+
+    return {
+      month,
+      year,
+      scanned: discs.length,
+      created,
+      linked: linkedExisting,
+      errors,
+    };
   }
 
   async linkDisc(id: string, dto: LinkDiscDto): Promise<NationalRelease> {
@@ -432,4 +567,21 @@ export class NationalReleasesService {
       driverError.constraint === 'UQ_national_release_artist_disc_type'
     );
   }
+}
+
+function getMadridMonthWindow(date: Date): MadridMonthWindow {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(date);
+  const values = new Map(parts.map(({ type, value }) => [type, value]));
+  const year = Number(values.get('year'));
+  const month = Number(values.get('month'));
+  const firstDay = `${year}-${String(month).padStart(2, '0')}-01`;
+  const firstDayNextMonth = new Date(Date.UTC(year, month, 1))
+    .toISOString()
+    .slice(0, 10);
+
+  return { month, year, firstDay, firstDayNextMonth };
 }
