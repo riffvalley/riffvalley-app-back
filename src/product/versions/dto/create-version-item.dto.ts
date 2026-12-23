@@ -1,6 +1,6 @@
 import {
   IsEnum,
-  IsNotEmpty,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -25,16 +25,17 @@ export class CreateVersionItemDto {
   scope?: string;
 
   @IsOptional()
-  @IsEnum(Priority)
+  @IsIn([Priority.HIGH, Priority.MEDIUM, Priority.LOW])
   priority?: Priority = Priority.MEDIUM;
 
   @IsOptional()
   @IsEnum(DevState)
   state?: DevState;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  branch: string;
+  @Length(1, 200)
+  branch?: string | null;
 
   @IsOptional()
   @IsUUID()

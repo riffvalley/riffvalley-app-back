@@ -1,5 +1,6 @@
 import {
   Column,
+  Check,
   CreateDateColumn,
   Entity,
   JoinColumn,
@@ -9,6 +10,8 @@ import {
 } from 'typeorm';
 import { User } from '../../../identity/auth/entities/user.entity';
 import { VersionItem } from '../../versions/entities/version-item.entity';
+import { Audience } from '../../audience/audience';
+import { InternalArea } from '../../audience/internal-area';
 
 export enum SuggestionStatus {
   IN_PROGRESS = 'in_progress',
@@ -42,6 +45,14 @@ export enum SuggestionCategory {
 export type SuggestionCategoryFilter = SuggestionCategory | 'uncategorized';
 
 @Entity('suggestion')
+@Check(
+  'CHK_suggestion_audience_category',
+  `("audience" = 'public' AND ("category" IS NULL OR "category" IN ('albums', 'artists', 'votes', 'statistics', 'rankings', 'events', 'home', 'account', 'other'))) OR ("audience" = 'internal' AND "category" IS NULL)`,
+)
+@Check(
+  'CHK_suggestion_internal_area_audience',
+  `"internalArea" IS NULL OR "audience" = 'internal'`,
+)
 export class Suggestion {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -51,6 +62,21 @@ export class Suggestion {
 
   @Column('text')
   description: string;
+
+  @Column({
+    type: 'enum',
+    enum: Audience,
+    enumName: 'audience_enum',
+  })
+  audience: Audience;
+
+  @Column({
+    type: 'enum',
+    enum: InternalArea,
+    enumName: 'internal_area_enum',
+    nullable: true,
+  })
+  internalArea: InternalArea | null;
 
   @Column({
     type: 'enum',

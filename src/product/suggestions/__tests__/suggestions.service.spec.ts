@@ -7,6 +7,7 @@ import {
 import { Suggestion } from '../entities/suggestion.entity';
 import { SuggestionsService } from '../suggestions.service';
 import { VersionItem } from '../../versions/entities/version-item.entity';
+import { Audience } from '../../audience/audience';
 
 describe('SuggestionsService sidebar summary read', () => {
   it('selects only IDs in progress and does not load suggestion entities', async () => {
@@ -40,9 +41,13 @@ describe('SuggestionsService sidebar summary read', () => {
       'suggestion-2',
     ]);
     expect(select).toHaveBeenCalledWith('suggestion.id', 'id');
-    expect(where).toHaveBeenCalledWith('suggestion.status = :status', {
-      status: 'in_progress',
-    });
+    expect(where).toHaveBeenCalledWith(
+      'suggestion.status = :status AND suggestion.audience = :audience',
+      {
+        status: 'in_progress',
+        audience: Audience.PUBLIC,
+      },
+    );
     expect(getRawMany).toHaveBeenCalledTimes(1);
     expect(find).not.toHaveBeenCalled();
   });

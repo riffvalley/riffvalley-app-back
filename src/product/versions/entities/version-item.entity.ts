@@ -1,5 +1,6 @@
 import {
   Column,
+  Check,
   Entity,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -8,6 +9,8 @@ import {
 } from 'typeorm';
 import { Version } from './version.entity';
 import { User } from '../../../identity/auth/entities/user.entity';
+import { Audience } from '../../audience/audience';
+import { InternalArea } from '../../audience/internal-area';
 
 export enum ChangeType {
   FEAT = 'feat',
@@ -38,6 +41,10 @@ export enum Priority {
 }
 
 @Entity()
+@Check(
+  'CHK_version_item_internal_area_audience',
+  `"internalArea" IS NULL OR "audience" = 'internal'`,
+)
 export class VersionItem {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -48,14 +55,29 @@ export class VersionItem {
   @Column('text')
   description: string;
 
+  @Column({
+    type: 'enum',
+    enum: Audience,
+    enumName: 'audience_enum',
+  })
+  audience: Audience;
+
+  @Column({
+    type: 'enum',
+    enum: InternalArea,
+    enumName: 'internal_area_enum',
+    nullable: true,
+  })
+  internalArea: InternalArea | null;
+
   @Column('varchar', { length: 100, nullable: true })
   scope?: string;
 
   @Column({ type: 'enum', enum: Priority, default: Priority.MEDIUM })
   priority: Priority;
 
-  @Column({ type: 'varchar', length: 200, nullable: false })
-  branch: string;
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  branch: string | null;
 
   @Index()
   @Column({ type: 'enum', enum: DevState, default: DevState.TODO })
@@ -65,7 +87,7 @@ export class VersionItem {
     onDelete: 'CASCADE',
     nullable: true,
   })
-  version: Version;
+  version: Version | null;
 
   @ManyToOne(() => User, { nullable: true, eager: false, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'backUserId' })
