@@ -207,6 +207,7 @@ export class RoadmapService {
           yearId,
           name: dto.name,
           order: targetOrder,
+          targetDate: dto.targetDate ?? null,
         });
         const saved = await versionRepository.save(version);
         await this.applyVersionOrder(
@@ -260,6 +261,9 @@ export class RoadmapService {
 
         if (dto.name !== undefined) {
           version.name = dto.name;
+        }
+        if (dto.targetDate !== undefined) {
+          version.targetDate = dto.targetDate;
         }
 
         if (dto.order !== undefined && dto.order !== version.order) {
@@ -360,6 +364,7 @@ export class RoadmapService {
           description: dto.description,
           labelId,
           order: targetOrder,
+          completed: dto.completed ?? false,
         });
         const saved = await objectiveRepository.save(objective);
         await this.applyObjectiveOrder(
@@ -427,6 +432,9 @@ export class RoadmapService {
 
         if (dto.title !== undefined) {
           objective.title = dto.title;
+        }
+        if (dto.completed !== undefined) {
+          objective.completed = dto.completed;
         }
         if (dto.description !== undefined) {
           objective.description = dto.description;
@@ -762,6 +770,7 @@ export class RoadmapService {
       yearId: version.yearId,
       name: version.name,
       order: version.order,
+      targetDate: version.targetDate ?? null,
       objectives: this.toObjectiveViews(version.objectives ?? []),
     };
   }
@@ -793,6 +802,7 @@ export class RoadmapService {
       description: objective.description,
       labelId: objective.labelId ?? null,
       order: objective.order,
+      completed: objective.completed ?? false,
       label,
     };
   }

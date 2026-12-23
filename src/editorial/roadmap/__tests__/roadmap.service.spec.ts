@@ -39,6 +39,7 @@ function makeObjective(
     labelId: null,
     label: null,
     order: 0,
+    completed: false,
     version: undefined,
     ...overrides,
   };
@@ -50,6 +51,7 @@ function makeVersion(overrides: Partial<RoadmapVersion> = {}): RoadmapVersion {
     yearId,
     name: 'v1.0',
     order: 0,
+    targetDate: null,
     objectives: [],
     year: undefined,
     ...overrides,
@@ -176,6 +178,7 @@ describe('RoadmapService', () => {
         id: secondObjectiveId,
         order: 1,
         title: 'Second',
+        completed: true,
       });
       const objectiveA = makeObjective({
         id: objectiveId,
@@ -187,6 +190,7 @@ describe('RoadmapService', () => {
         id: targetVersionId,
         name: 'v1.1',
         order: 1,
+        targetDate: '2027-01-15',
         objectives: [objectiveB, objectiveA],
       });
       const versionA = makeVersion({ order: 0, objectives: [] });
@@ -211,6 +215,10 @@ describe('RoadmapService', () => {
         'v1.0',
         'v1.1',
       ]);
+      expect(result[0].versions.map((version) => version.targetDate)).toEqual([
+        null,
+        '2027-01-15',
+      ]);
       expect(result[0].versions[1].objectives).toEqual([
         {
           id: objectiveId,
@@ -219,6 +227,7 @@ describe('RoadmapService', () => {
           description: 'Description',
           labelId,
           order: 0,
+          completed: false,
           label: { id: labelId, name: 'Platform', color: '#f4a7bb' },
         },
         {
@@ -228,6 +237,7 @@ describe('RoadmapService', () => {
           description: 'Description',
           labelId: null,
           order: 1,
+          completed: true,
           label: null,
         },
       ]);
@@ -342,25 +352,49 @@ describe('RoadmapService', () => {
       ]);
       versionsRepository.save
         .mockResolvedValueOnce(
-          makeVersion({ id: targetVersionId, name: 'v1.2', order: 2 }),
+          makeVersion({
+            id: targetVersionId,
+            name: 'v1.2',
+            order: 2,
+            targetDate: null,
+          }),
         )
         .mockResolvedValueOnce(
-          makeVersion({ id: targetVersionId, name: 'v1.2', order: 0 }),
+          makeVersion({
+            id: targetVersionId,
+            name: 'v1.2',
+            order: 0,
+            targetDate: '2027-06-30',
+          }),
         );
       versionsRepository.findOne
         .mockResolvedValueOnce(
-          makeVersion({ id: targetVersionId, name: 'v1.2', order: 2 }),
+          makeVersion({
+            id: targetVersionId,
+            name: 'v1.2',
+            order: 2,
+            targetDate: null,
+          }),
         )
         .mockResolvedValueOnce(
-          makeVersion({ id: targetVersionId, name: 'v1.2', order: 0 }),
+          makeVersion({
+            id: targetVersionId,
+            name: 'v1.2',
+            order: 0,
+            targetDate: '2027-06-30',
+          }),
         );
 
       await service.createVersion(yearId, { name: 'v1.2' });
       expect(versionsRepository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ order: 2 }),
+        expect.objectContaining({ order: 2, targetDate: null }),
       );
 
-      await service.createVersion(yearId, { name: 'v1.2', order: 0 });
+      await service.createVersion(yearId, {
+        name: 'v1.2',
+        order: 0,
+        targetDate: '2027-06-30',
+      });
       expect(versionsRepository.update).toHaveBeenCalledWith(
         { id: versionId },
         { order: 1 },
@@ -370,8 +404,46 @@ describe('RoadmapService', () => {
         { order: 2 },
       );
       expect(versionsRepository.save).toHaveBeenLastCalledWith(
-        expect.objectContaining({ order: 0 }),
+        expect.objectContaining({ order: 0, targetDate: '2027-06-30' }),
       );
+    });
+
+    it('updates and clears version targetDate without changing unrelated fields', async () => {
+      const version = makeVersion({
+        name: 'v1.0',
+        targetDate: '2027-03-31',
+      });
+      versionsRepository.findOne
+        .mockResolvedValueOnce(version)
+        .mockResolvedValueOnce(version)
+        .mockResolvedValueOnce(makeVersion({ targetDate: null }));
+      yearsRepository.findOne.mockResolvedValue(makeYear());
+      versionsRepository.save.mockImplementation(
+        async (value: RoadmapVersion) => value,
+      );
+
+      const cleared = await service.updateVersion(versionId, {
+        targetDate: null,
+      });
+
+      expect(version.targetDate).toBeNull();
+      expect(versionsRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'v1.0', targetDate: null }),
+      );
+      expect(cleared.targetDate).toBeNull();
+
+      const versionWithoutDate = makeVersion({ targetDate: null });
+      versionsRepository.findOne
+        .mockResolvedValueOnce(versionWithoutDate)
+        .mockResolvedValueOnce(versionWithoutDate)
+        .mockResolvedValueOnce(makeVersion({ targetDate: '2027-06-30' }));
+
+      const updated = await service.updateVersion(versionId, {
+        targetDate: '2027-06-30',
+      });
+
+      expect(versionWithoutDate.targetDate).toBe('2027-06-30');
+      expect(updated.targetDate).toBe('2027-06-30');
     });
 
     it('rejects out-of-range version orders, missing years, and duplicate names', async () => {
@@ -397,7 +469,7 @@ describe('RoadmapService', () => {
     });
 
     it('updates version names and reorders versions within the year', async () => {
-      const version = makeVersion({ order: 0 });
+      const version = makeVersion({ order: 0, targetDate: '2027-01-01' });
       const sibling = makeVersion({
         id: targetVersionId,
         name: 'v1.1',
@@ -427,7 +499,11 @@ describe('RoadmapService', () => {
         { order: 1 },
       );
       expect(versionsRepository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'v2.0', order: 2 }),
+        expect.objectContaining({
+          name: 'v2.0',
+          order: 2,
+          targetDate: '2027-01-01',
+        }),
       );
     });
 
@@ -498,13 +574,37 @@ describe('RoadmapService', () => {
           versionId,
           labelId,
           order: 1,
+          completed: false,
         }),
       );
+      expect(created.completed).toBe(false);
       expect(created.label).toEqual({
         id: labelId,
         name: 'Platform',
         color: '#f4a7bb',
       });
+    });
+
+    it('creates an objective with completed true when requested', async () => {
+      versionsRepository.findOne.mockResolvedValue(makeVersion());
+      objectivesRepository.find.mockResolvedValue([]);
+      objectivesRepository.save.mockResolvedValue(
+        makeObjective({ completed: true }),
+      );
+      objectivesRepository.findOne.mockResolvedValue(
+        makeObjective({ completed: true }),
+      );
+
+      const created = await service.createObjective(versionId, {
+        title: 'Objective',
+        description: 'Description',
+        completed: true,
+      });
+
+      expect(objectivesRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ completed: true }),
+      );
+      expect(created.completed).toBe(true);
     });
 
     it('rejects missing versions, missing labels, and invalid objective orders', async () => {
@@ -550,6 +650,7 @@ describe('RoadmapService', () => {
             title: 'Updated',
             description: 'Updated description',
             labelId: null,
+            completed: true,
           }),
         );
       versionsRepository.findOne.mockResolvedValue(makeVersion());
@@ -561,6 +662,7 @@ describe('RoadmapService', () => {
         description: 'Updated description',
         labelId: null,
         order: 2,
+        completed: true,
       });
 
       expect(objectivesRepository.update).toHaveBeenCalledWith(
@@ -577,9 +679,57 @@ describe('RoadmapService', () => {
           description: 'Updated description',
           labelId: null,
           order: 2,
+          completed: true,
         }),
       );
-      expect(updated).toMatchObject({ order: 2, labelId: null });
+      expect(updated).toMatchObject({
+        order: 2,
+        labelId: null,
+        completed: true,
+      });
+    });
+
+    it('updates completed from true to false without changing order or label', async () => {
+      const initial = makeObjective({
+        order: 1,
+        labelId,
+        completed: true,
+      });
+      const locked = makeObjective({
+        order: 1,
+        labelId,
+        completed: true,
+      });
+      const final = makeObjective({
+        order: 1,
+        labelId,
+        completed: false,
+        label: makeLabel(),
+      });
+      objectivesRepository.findOne
+        .mockResolvedValueOnce(initial)
+        .mockResolvedValueOnce(locked)
+        .mockResolvedValueOnce(final);
+      versionsRepository.findOne.mockResolvedValue(makeVersion());
+      objectivesRepository.save.mockResolvedValue(locked);
+
+      const updated = await service.updateObjective(objectiveId, {
+        completed: false,
+      });
+
+      expect(objectivesRepository.update).not.toHaveBeenCalled();
+      expect(objectivesRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          order: 1,
+          labelId,
+          completed: false,
+        }),
+      );
+      expect(updated).toMatchObject({
+        order: 1,
+        labelId,
+        completed: false,
+      });
     });
 
     it('moves objectives within the same version and between different versions', async () => {

@@ -34,6 +34,7 @@ const objectiveView = {
   description: 'Description',
   labelId,
   order: 0,
+  completed: false,
   label: labelView,
 };
 const versionView = {
@@ -41,6 +42,7 @@ const versionView = {
   yearId,
   name: 'v1.0',
   order: 0,
+  targetDate: '2027-01-15',
   objectives: [objectiveView],
 };
 const yearView = {
@@ -213,13 +215,13 @@ describe('Roadmap HTTP authorization and validation', () => {
       {
         method: 'post',
         path: `/api/roadmap/years/${yearId}/versions`,
-        body: { name: 'v1.0' },
+        body: { name: 'v1.0', targetDate: '2027-01-15' },
         status: 201,
       },
       {
         method: 'patch',
         path: `/api/roadmap/versions/${versionId}`,
-        body: { name: 'v1.1', order: 1 },
+        body: { name: 'v1.1', order: 1, targetDate: null },
         status: 200,
       },
       {
@@ -230,13 +232,17 @@ describe('Roadmap HTTP authorization and validation', () => {
       {
         method: 'post',
         path: `/api/roadmap/versions/${versionId}/objectives`,
-        body: { title: 'Objective', description: 'Description' },
+        body: {
+          title: 'Objective',
+          description: 'Description',
+          completed: false,
+        },
         status: 201,
       },
       {
         method: 'patch',
         path: `/api/roadmap/objectives/${objectiveId}`,
-        body: { title: 'Updated' },
+        body: { title: 'Updated', completed: true },
         status: 200,
       },
       {
@@ -315,8 +321,32 @@ describe('Roadmap HTTP authorization and validation', () => {
     await call(
       {
         method: 'post',
+        path: `/api/roadmap/years/${yearId}/versions`,
+        body: { name: 'v1.0', targetDate: '2026-02-30' },
+      },
+      ValidRoles.riffvalley,
+    ).expect(400);
+    await call(
+      {
+        method: 'patch',
+        path: `/api/roadmap/versions/${versionId}`,
+        body: { targetDate: 'not-a-date' },
+      },
+      ValidRoles.riffvalley,
+    ).expect(400);
+    await call(
+      {
+        method: 'post',
         path: `/api/roadmap/versions/${versionId}/objectives`,
         body: { title: '', description: 'Description' },
+      },
+      ValidRoles.riffvalley,
+    ).expect(400);
+    await call(
+      {
+        method: 'patch',
+        path: `/api/roadmap/objectives/${objectiveId}`,
+        body: { completed: null },
       },
       ValidRoles.riffvalley,
     ).expect(400);

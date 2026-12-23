@@ -9,6 +9,7 @@ import {
   Min,
 } from 'class-validator';
 import { ROADMAP_MAX_ORDER } from '../helpers/roadmap-order';
+import { IsRoadmapCalendarDate } from './is-roadmap-calendar-date';
 
 const trimText = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -19,6 +20,10 @@ export class CreateRoadmapVersionDto {
   @IsNotEmpty()
   @MaxLength(100)
   name: string;
+
+  @IsOptional()
+  @IsRoadmapCalendarDate()
+  targetDate?: string | null;
 
   @IsOptional()
   @Type(() => Number)

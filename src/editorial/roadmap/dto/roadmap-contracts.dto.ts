@@ -11,6 +11,7 @@ export interface RoadmapObjectiveView {
   description: string;
   labelId: string | null;
   order: number;
+  completed: boolean;
   label: RoadmapLabelView | null;
 }
 
@@ -19,6 +20,7 @@ export interface RoadmapVersionView {
   yearId: string;
   name: string;
   order: number;
+  targetDate: string | null;
   objectives: RoadmapObjectiveView[];
 }
 

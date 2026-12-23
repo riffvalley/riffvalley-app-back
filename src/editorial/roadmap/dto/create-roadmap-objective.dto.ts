@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -8,6 +9,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { ROADMAP_MAX_ORDER } from '../helpers/roadmap-order';
 
@@ -20,6 +22,10 @@ export class CreateRoadmapObjectiveDto {
   @IsNotEmpty()
   @MaxLength(255)
   title: string;
+
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  completed?: boolean;
 
   @IsString()
   description: string;

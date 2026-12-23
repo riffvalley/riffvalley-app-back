@@ -61,4 +61,7 @@ export class RoadmapObjective {
 
   @Column('integer')
   order: number;
+
+  @Column('boolean', { default: false })
+  completed: boolean;
 }
