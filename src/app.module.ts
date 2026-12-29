@@ -9,9 +9,14 @@ import { CrossDomainModule } from './app/cross-domain/cross-domain.module';
 // Catalog
 import { ArtistsModule } from './catalog/artists/artists.module';
 import { CountriesModule } from './catalog/countries/countries.module';
+import { AdministrativeRegionsModule } from './catalog/administrative-regions/administrative-regions.module';
+import { VenuesModule } from './catalog/venues/venues.module';
+import { EventsModule } from './catalog/events/events.module';
+import { ToursModule } from './catalog/tours/tours.module';
 import { DiscModule } from './catalog/discs/discs.module';
 import { GenresModule } from './catalog/genres/genres.module';
 import { CatalogImportModule } from './catalog/import/catalog-import.module';
+import { CatalogImportV2Module } from './catalog/import/v2/catalog-import-v2.module';
 import { LastfmModule } from './catalog/lastfm/lastfm.module';
 import { CommonModule } from './catalog/overview/common.module';
 
@@ -53,6 +58,7 @@ import { TiktokIntegrationModule } from './integrations/tiktok-integration/tikto
 import { NewsModule } from './product/news/news.module';
 import { SuggestionsModule } from './product/suggestions/suggestions.module';
 import { VersionsModule } from './product/versions/versions.module';
+import { AsyncJobsModule } from './async-jobs/async-jobs.module';
 
 @Module({
   imports: [
@@ -69,9 +75,14 @@ import { VersionsModule } from './product/versions/versions.module';
     // Catalog
     ArtistsModule,
     CountriesModule,
+    AdministrativeRegionsModule,
+    VenuesModule,
+    EventsModule,
+    ToursModule,
     DiscModule,
     GenresModule,
     CatalogImportModule,
+    CatalogImportV2Module,
     LastfmModule,
     CommonModule,
 
@@ -116,6 +127,9 @@ import { VersionsModule } from './product/versions/versions.module';
 
     // Application composition
     CrossDomainModule,
+
+    // Shared async infrastructure (domain handlers register at runtime)
+    AsyncJobsModule,
   ],
 })
 export class AppModule {}
