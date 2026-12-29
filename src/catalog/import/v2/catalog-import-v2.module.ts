@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AsyncJobsModule } from 'src/async-jobs/async-jobs.module';
+import { AuthorizationModule } from 'src/identity/authorization/authorization.module';
 import { CatalogImportPersistenceModule } from '../persistence/catalog-import-persistence.module';
 import { ImportRowReceiptsModule } from '../receipts/import-row-receipts.module';
 import { CatalogImportsV2Controller } from './catalog-imports-v2.controller';
@@ -19,6 +20,7 @@ import { NominatimGeocoderService } from 'src/catalog/venues/localities/nominati
 @Module({
   imports: [
     ConfigModule,
+    AuthorizationModule,
     CatalogImportPersistenceModule,
     AsyncJobsModule,
     ImportRowReceiptsModule,
