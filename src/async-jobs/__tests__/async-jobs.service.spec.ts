@@ -62,9 +62,44 @@ describe('AsyncJobsService.registerJob', () => {
     expect(query.mock.calls[0]?.[0]).toContain('INSERT INTO async_jobs');
     expect(query.mock.calls[0]?.[0]).not.toContain('ON CONFLICT');
     const itemCalls = query.mock.calls.slice(1);
-    expect(itemCalls).toHaveLength(2);
-    expect(itemCalls[0]?.[1]?.[2]).toBe(0);
-    expect(itemCalls[1]?.[1]?.[2]).toBe(1);
+    expect(itemCalls).toHaveLength(1);
+    expect(itemCalls[0]?.[0]).toContain('INSERT INTO async_job_items');
+    expect(itemCalls[0]?.[0]).not.toContain('ON CONFLICT');
+    expect(itemCalls[0]?.[1]).toEqual(
+      expect.arrayContaining([
+        expect.any(String),
+        'job-1',
+        0,
+        { row: 1 },
+        5,
+        expect.any(String),
+        'job-1',
+        1,
+        { row: 2 },
+        5,
+      ]),
+    );
+  });
+
+  it('batches keyed items in chunks with identical idempotency semantics', async () => {
+    const query = jest.fn();
+    query.mockResolvedValueOnce([{ id: 'job-1' }]);
+    query.mockResolvedValue([]);
+    const service = createService(query);
+    const items = Array.from({ length: 1200 }, (_, index) => ({
+      payload: { row: index },
+      idempotencyKey: `row-${index}`,
+    }));
+
+    await service.registerJob({ kind: 'bulk', items });
+
+    const itemCalls = query.mock.calls.slice(1);
+    expect(itemCalls).toHaveLength(3);
+    for (const call of itemCalls) {
+      expect(call?.[0]).toContain('ON CONFLICT (idempotency_key) DO NOTHING');
+    }
+    expect(itemCalls[0]?.[1]).toHaveLength(500 * 6);
+    expect(itemCalls[2]?.[1]).toHaveLength(200 * 6);
   });
 
   it('replays an existing registration without duplicating items', async () => {
@@ -213,5 +248,68 @@ describe('AsyncJobsService items and aggregation', () => {
     await expect(service.cleanupTerminalJobs(30, 500)).resolves.toBe(4);
     expect(query.mock.calls[0]?.[0]).toContain('locked_until <=');
     expect(query.mock.calls[2]?.[0]).toContain('attempt_count >=');
+  });
+});
+
+describe('AsyncJobsService.countItemsByStatus', () => {
+  it('aggregates item states for a job', async () => {
+    const query = jest
+      .fn()
+      .mockResolvedValue([{ queued: 2, leased: 1, succeeded: 5, failed: 0 }]);
+    const service = createService(query);
+
+    await expect(service.countItemsByStatus('job-1')).resolves.toEqual({
+      queued: 2,
+      leased: 1,
+      succeeded: 5,
+      failed: 0,
+    });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FILTER'), [
+      'job-1',
+    ]);
+  });
+});
+
+describe('AsyncJobsService pause/resume/cancel', () => {
+  it('pauses queued or leased jobs and clears their lease', async () => {
+    const query = jest.fn().mockResolvedValue([{ id: 'job-1' }]);
+    const service = createService(query);
+
+    await expect(service.pauseJob('job-1')).resolves.toBe(true);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("SET status = 'paused'"),
+      ['job-1'],
+    );
+  });
+
+  it('reports jobs that cannot be paused', async () => {
+    const query = jest.fn().mockResolvedValue([]);
+    const service = createService(query);
+
+    await expect(service.pauseJob('job-1')).resolves.toBe(false);
+  });
+
+  it('resumes paused jobs back to queued', async () => {
+    const query = jest.fn().mockResolvedValue([{ id: 'job-1' }]);
+    const service = createService(query);
+
+    await expect(service.resumeJob('job-1')).resolves.toBe(true);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("SET status = 'queued'"),
+      ['job-1'],
+    );
+  });
+
+  it('cancels active jobs with a terminal state', async () => {
+    const query = jest.fn().mockResolvedValue([{ id: 'job-1' }]);
+    const service = createService(query);
+
+    await expect(
+      service.cancelJob('job-1', 'Import cancelled by operator'),
+    ).resolves.toBe(true);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("SET status = 'cancelled'"),
+      ['job-1', 'Import cancelled by operator'],
+    );
   });
 });

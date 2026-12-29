@@ -20,7 +20,8 @@ export type CatalogImportRowStatus =
   | 'updated'
   | 'conflict'
   | 'invalid'
-  | 'failed';
+  | 'failed'
+  | 'discarded';
 
 export const CATALOG_IMPORT_ROW_STATUS_VALUES: CatalogImportRowStatus[] = [
   'pending',
@@ -31,6 +32,7 @@ export const CATALOG_IMPORT_ROW_STATUS_VALUES: CatalogImportRowStatus[] = [
   'conflict',
   'invalid',
   'failed',
+  'discarded',
 ];
 
 export const CATALOG_IMPORT_ROW_TERMINAL_OUTCOMES: CatalogImportRowStatus[] = [
@@ -40,12 +42,13 @@ export const CATALOG_IMPORT_ROW_TERMINAL_OUTCOMES: CatalogImportRowStatus[] = [
   'conflict',
   'invalid',
   'failed',
+  'discarded',
 ];
 
 @Entity('catalog_import_rows')
 @Check(
   'CHK_catalog_import_rows_status',
-  `"status" IN ('pending', 'processing', 'created', 'unchanged', 'updated', 'conflict', 'invalid', 'failed')`,
+  `"status" IN ('pending', 'processing', 'created', 'unchanged', 'updated', 'conflict', 'invalid', 'failed', 'discarded')`,
 )
 @Check('CHK_catalog_import_rows_attempt_count', '"attempt_count" >= 0')
 @Check(

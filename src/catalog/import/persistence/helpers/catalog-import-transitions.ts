@@ -8,7 +8,7 @@ export const CATALOG_IMPORT_TRANSITIONS: Record<
   draft: ['validating', 'cancelled'],
   validating: ['ready', 'failed', 'cancelled'],
   ready: ['queued', 'cancelled'],
-  queued: ['running', 'cancelling', 'cancelled'],
+  queued: ['running', 'paused', 'cancelling', 'cancelled'],
   running: [
     'paused',
     'cancelling',
@@ -19,23 +19,31 @@ export const CATALOG_IMPORT_TRANSITIONS: Record<
   paused: ['running', 'cancelling', 'cancelled'],
   cancelling: ['cancelled'],
   cancelled: [],
-  succeeded: [],
-  partially_succeeded: [],
-  failed: [],
+  succeeded: ['queued'],
+  partially_succeeded: ['queued'],
+  failed: ['queued'],
 };
 
 export const CATALOG_IMPORT_ROW_TRANSITIONS: Record<
   CatalogImportRowStatus,
   CatalogImportRowStatus[]
 > = {
-  pending: ['processing'],
-  processing: ['created', 'unchanged', 'conflict', 'invalid', 'failed'],
+  pending: ['processing', 'discarded'],
+  processing: [
+    'created',
+    'unchanged',
+    'conflict',
+    'invalid',
+    'failed',
+    'discarded',
+  ],
   created: [],
   unchanged: [],
   updated: [],
-  conflict: ['pending'],
-  invalid: ['pending'],
-  failed: ['pending'],
+  conflict: ['pending', 'discarded'],
+  invalid: ['pending', 'discarded'],
+  failed: ['pending', 'discarded'],
+  discarded: [],
 };
 
 export const CATALOG_IMPORT_ROW_EXPLICIT_UPDATE_SOURCES: CatalogImportRowStatus[] =

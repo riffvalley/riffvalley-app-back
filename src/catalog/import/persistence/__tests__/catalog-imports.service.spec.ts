@@ -339,3 +339,78 @@ describe('CatalogImportsService transitions', () => {
     expect(query).not.toHaveBeenCalled();
   });
 });
+
+describe('CatalogImportsService advanced management', () => {
+  function importDbRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'import-1',
+      owner_id: 'owner-1',
+      source: 'api',
+      title: null,
+      status: 'ready',
+      config: {},
+      metadata: {},
+      async_job_id: null,
+      version: 1,
+      last_error: null,
+      created_at: new Date(),
+      updated_at: new Date(),
+      validated_at: null,
+      started_at: null,
+      finished_at: null,
+      total_rows: 0,
+      pending_rows: 0,
+      processing_rows: 0,
+      created_rows: 0,
+      unchanged_rows: 0,
+      updated_rows: 0,
+      conflict_rows: 0,
+      invalid_rows: 0,
+      failed_rows: 0,
+      discarded_rows: 0,
+      processed_rows: 0,
+      retry_count: 0,
+      ...overrides,
+    };
+  }
+
+  it('increments the retry round under the import lock', async () => {
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FOR UPDATE')) {
+        return [importDbRow({ status: 'failed' })];
+      }
+      if (sql.includes('retry_count = retry_count + 1')) {
+        return [{ retry_count: 3 }];
+      }
+      return [];
+    });
+    const service = createService(query);
+
+    await expect(
+      service.prepareRetryRound('import-1', 'owner-1'),
+    ).resolves.toBe(3);
+  });
+
+  it('relinks executions only when explicitly allowed', async () => {
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FOR UPDATE')) {
+        return [importDbRow({ status: 'queued', async_job_id: 'job-old' })];
+      }
+      return [importDbRow({ status: 'queued', async_job_id: 'job-new' })];
+    });
+    const service = createService(query);
+
+    await expect(
+      service.linkExecution('import-1', 'owner-1', 'job-new'),
+    ).rejects.toMatchObject({ name: 'CatalogImportTransitionError' });
+    const linked = await service.linkExecution(
+      'import-1',
+      'owner-1',
+      'job-new',
+      {
+        allowRelink: true,
+      },
+    );
+    expect(linked.asyncJobId).toBe('job-new');
+  });
+});

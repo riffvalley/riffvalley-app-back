@@ -70,6 +70,8 @@ export type TransitionRowOptions = {
   message?: string;
   details?: Record<string, unknown> | null;
   eventId?: string;
+  authorizedBy?: string;
+  authorizationNote?: string;
 };
 
 export type AuthorizedRowUpdateOptions = {
@@ -90,6 +92,7 @@ export type ImportCounters = {
   conflict: number;
   invalid: number;
   failed: number;
+  discarded: number;
   processed: number;
 };
 
@@ -158,7 +161,9 @@ type ImportDbRow = {
   conflict_rows: number;
   invalid_rows: number;
   failed_rows: number;
+  discarded_rows: number;
   processed_rows: number;
+  retry_count: number;
   version: number;
   last_error: string | null;
   created_at: Date;
@@ -202,6 +207,7 @@ const ROW_COUNTER_COLUMNS: Record<CatalogImportRowStatus, string> = {
   conflict: 'conflict_rows',
   invalid: 'invalid_rows',
   failed: 'failed_rows',
+  discarded: 'discarded_rows',
 };
 
 const TERMINAL_OUTCOME_STATUSES: CatalogImportRowStatus[] = [
@@ -211,6 +217,7 @@ const TERMINAL_OUTCOME_STATUSES: CatalogImportRowStatus[] = [
   'conflict',
   'invalid',
   'failed',
+  'discarded',
 ];
 
 const OUTCOME_STATUSES_REQUIRING_EVENT: CatalogImportRowStatus[] = [
@@ -223,6 +230,7 @@ const OUTCOME_STATUSES_REQUIRING_REASON: CatalogImportRowStatus[] = [
   'conflict',
   'invalid',
   'failed',
+  'discarded',
 ];
 
 function truncateText(value: string, maxLength: number): string {
@@ -240,6 +248,7 @@ function toImportSnapshot(row: ImportDbRow): CatalogImportSnapshot {
     conflict: row.conflict_rows,
     invalid: row.invalid_rows,
     failed: row.failed_rows,
+    discarded: row.discarded_rows,
     processed: row.processed_rows,
     progressPct:
       row.total_rows === 0
@@ -573,6 +582,9 @@ export class CatalogImportsService {
              message = COALESCE($5, message),
              details = COALESCE($6, details),
              event_id = COALESCE($7, event_id),
+             authorized_by = COALESCE($8, authorized_by),
+             authorized_at = CASE WHEN $8 IS NULL THEN authorized_at ELSE clock_timestamp() END,
+             authorization_note = COALESCE($9, authorization_note),
              attempt_count = attempt_count + CASE WHEN $2 = 'processing' THEN 1 ELSE 0 END,
              last_attempt_at = CASE WHEN $2 = 'processing' THEN clock_timestamp() ELSE last_attempt_at END,
              updated_at = clock_timestamp()
@@ -588,6 +600,10 @@ export class CatalogImportsService {
             : truncateText(options.message, 2000),
           options.details ?? null,
           options.eventId ?? null,
+          options.authorizedBy ?? null,
+          options.authorizationNote === undefined
+            ? null
+            : truncateText(options.authorizationNote, 2000),
         ],
       )) as Array<RowDbRow & { import_status: CatalogImportStatus }>;
       await manager.query(
@@ -677,6 +693,7 @@ export class CatalogImportsService {
     importId: string,
     ownerId: string,
     asyncJobId: string,
+    options: { allowRelink?: boolean } = {},
   ): Promise<CatalogImportSnapshot> {
     return this.dataSource.transaction(async (manager) => {
       const locked = await this.lockImport(manager, importId, ownerId);
@@ -685,7 +702,11 @@ export class CatalogImportsService {
           `Execution can only be linked to a ready or queued import (current: ${locked.status})`,
         );
       }
-      if (locked.async_job_id !== null && locked.async_job_id !== asyncJobId) {
+      if (
+        locked.async_job_id !== null &&
+        locked.async_job_id !== asyncJobId &&
+        !options.allowRelink
+      ) {
         throw new CatalogImportTransitionError(
           'Import already linked to a different execution; create a new import to retry',
         );
@@ -731,6 +752,25 @@ export class CatalogImportsService {
     });
   }
 
+  async prepareRetryRound(importId: string, ownerId: string): Promise<number> {
+    return this.dataSource.transaction(async (manager) => {
+      await this.lockImport(manager, importId, ownerId);
+      const rows = (await manager.query(
+        `UPDATE catalog_imports
+         SET retry_count = retry_count + 1,
+             updated_at = clock_timestamp()
+         WHERE id = $1
+         RETURNING retry_count`,
+        [importId],
+      )) as Array<{ retry_count: number }>;
+      const round = rows[0]?.retry_count;
+      if (round === undefined) {
+        throw new Error('Catalog import retry round update returned no row');
+      }
+      return round;
+    });
+  }
+
   async reconcileCounters(
     importId: string,
     ownerId: string,
@@ -758,6 +798,7 @@ export class CatalogImportsService {
         conflict: 0,
         invalid: 0,
         failed: 0,
+        discarded: 0,
         processed: 0,
       };
       const keys = Object.keys(actual) as Array<keyof ImportCounters>;
@@ -781,6 +822,7 @@ export class CatalogImportsService {
         conflict: locked.conflict_rows,
         invalid: locked.invalid_rows,
         failed: locked.failed_rows,
+        discarded: locked.discarded_rows,
         processed: locked.processed_rows,
       };
       const fixed = keys.some((key) => stored[key] !== actual[key]);
@@ -796,7 +838,8 @@ export class CatalogImportsService {
                conflict_rows = $8,
                invalid_rows = $9,
                failed_rows = $10,
-               processed_rows = $11,
+               discarded_rows = $11,
+               processed_rows = $12,
                version = version + 1,
                updated_at = clock_timestamp()
            WHERE id = $1`,
@@ -811,6 +854,7 @@ export class CatalogImportsService {
             actual.conflict,
             actual.invalid,
             actual.failed,
+            actual.discarded,
             actual.processed,
           ],
         );
@@ -845,6 +889,7 @@ export class CatalogImportsService {
     ownerId: string,
     options: {
       status?: CatalogImportRowStatus;
+      reasonCode?: string;
       limit?: number;
       offset?: number;
     } = {},
@@ -856,10 +901,18 @@ export class CatalogImportsService {
       `SELECT row.*, imp.status AS import_status
        FROM catalog_import_rows AS row
        JOIN catalog_imports AS imp ON imp.id = row.import_id
-       WHERE row.import_id = $1 AND ($2::text IS NULL OR row.status = $2::text)
+       WHERE row.import_id = $1
+         AND ($2::text IS NULL OR row.status = $2::text)
+         AND ($3::text IS NULL OR row.reason_code = $3::text)
        ORDER BY row.row_index
-       LIMIT $3 OFFSET $4`,
-      [importId, options.status ?? null, limit, offset],
+       LIMIT $4 OFFSET $5`,
+      [
+        importId,
+        options.status ?? null,
+        options.reasonCode ?? null,
+        limit,
+        offset,
+      ],
     )) as Array<RowDbRow & { import_status: CatalogImportStatus }>;
     return rows.map((row) => toRowSnapshot(row));
   }

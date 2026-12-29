@@ -22,6 +22,16 @@ import {
   CatalogImportTransitionError,
 } from '../persistence/catalog-imports.service';
 import { ImportValidationService } from './import-validation.service';
+import { CatalogImportExecutionService } from './execution/catalog-import-execution.service';
+import { CatalogImportGeoService } from './geography/catalog-import-geo.service';
+import { CatalogImportManagementService } from './management/catalog-import-management.service';
+import { CatalogImportMetricsService } from './metrics/catalog-import-metrics.service';
+import { ImportWorkerScaler } from './heroku/import-worker-scaler.service';
+import {
+  DiscardImportRowDto,
+  ResolveImportRowDto,
+  RetryImportRowsDto,
+} from './dto/management.dto';
 import { CreateCatalogImportDto } from './dto/create-import.dto';
 import {
   AddCatalogImportRowsDto,
@@ -80,6 +90,11 @@ export class CatalogImportsV2Controller {
   constructor(
     private readonly importsService: CatalogImportsService,
     private readonly validationService: ImportValidationService,
+    private readonly executionService: CatalogImportExecutionService,
+    private readonly geoService: CatalogImportGeoService,
+    private readonly managementService: CatalogImportManagementService,
+    private readonly metricsService: CatalogImportMetricsService,
+    private readonly workerScaler: ImportWorkerScaler,
   ) {}
 
   @Post()
@@ -181,6 +196,76 @@ export class CatalogImportsV2Controller {
     }
   }
 
+  @Post(':id/start')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async startExecution(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      const started = await this.executionService.startExecution(id, user.id);
+      await this.workerScaler.ensureWorkerRunning('import-start');
+      return { data: started };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Get(':id/execution')
+  async getExecution(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      return { data: await this.executionService.getExecution(id, user.id) };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Post(':id/reconcile')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async reconcile(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      const report = await this.executionService.reconcileImport(id, user.id);
+      await this.managementService.logAction(
+        id,
+        'reconcile',
+        user.id,
+        report.actions.join(','),
+      );
+      return { data: report };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Post(':id/geo')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async prepareGeo(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      const prepared = await this.geoService.prepareGeo(id, user.id);
+      if (prepared.jobId !== null) {
+        await this.workerScaler.ensureWorkerRunning('geo-prepare');
+      }
+      return { data: prepared };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Get(':id/geo')
+  async getGeoStatus(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      return { data: await this.geoService.getGeoStatus(id, user.id) };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Get(':id/metrics')
+  async getMetrics(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      return { data: await this.metricsService.getMetrics(id, user.id) };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
   @Get(':id')
   async getImport(@Param('id') id: string, @GetUser() user: User) {
     try {
@@ -200,6 +285,7 @@ export class CatalogImportsV2Controller {
       const [rows, current] = await Promise.all([
         this.importsService.listRows(id, user.id, {
           status: query.status,
+          reasonCode: query.reasonCode,
           limit: query.limit,
           offset: query.offset,
         }),
@@ -213,6 +299,147 @@ export class CatalogImportsV2Controller {
           offset: query.offset ?? 0,
         },
       };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Get(':id/rows/:clientRowId')
+  async getRow(
+    @Param('id') id: string,
+    @Param('clientRowId') clientRowId: string,
+    @GetUser() user: User,
+  ) {
+    try {
+      return {
+        data: await this.importsService.getRow(id, clientRowId, user.id),
+      };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Post(':id/pause')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async pause(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      const result = await this.executionService.pauseExecution(id, user.id);
+      await this.managementService.logAction(id, 'pause', user.id, null);
+      return { data: result };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Post(':id/resume')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async resume(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      const result = await this.executionService.resumeExecution(id, user.id);
+      await this.managementService.logAction(id, 'resume', user.id, null);
+      await this.workerScaler.ensureWorkerRunning('import-resume');
+      return { data: result };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async cancel(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      const result = await this.executionService.cancelExecution(id, user.id);
+      await this.managementService.logAction(id, 'cancel', user.id, null);
+      return { data: result };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Post(':id/rows/retry')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async retryRows(
+    @Param('id') id: string,
+    @Body() dto: RetryImportRowsDto,
+    @GetUser() user: User,
+  ) {
+    try {
+      const result = await this.executionService.retryImportRows(
+        id,
+        user.id,
+        dto.clientRowIds,
+      );
+      if (result.jobId !== null) {
+        await this.workerScaler.ensureWorkerRunning('import-retry');
+      }
+      await this.managementService.logAction(
+        id,
+        'retry',
+        user.id,
+        `round ${result.round}: ${result.retried.length} retried, ${result.skipped.length} skipped`,
+      );
+      return { data: result };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Post(':id/rows/:clientRowId/discard')
+  async discardRow(
+    @Param('id') id: string,
+    @Param('clientRowId') clientRowId: string,
+    @Body() dto: DiscardImportRowDto,
+    @GetUser() user: User,
+  ) {
+    try {
+      return {
+        data: await this.managementService.discardRow(
+          id,
+          clientRowId,
+          user.id,
+          {
+            expectedContentHash: dto.expectedContentHash,
+            note: dto.note,
+            authorizedBy: user.id,
+          },
+        ),
+      };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Post(':id/rows/:clientRowId/resolve')
+  async resolveRow(
+    @Param('id') id: string,
+    @Param('clientRowId') clientRowId: string,
+    @Body() dto: ResolveImportRowDto,
+    @GetUser() user: User,
+  ) {
+    try {
+      return {
+        data: await this.managementService.resolveRow(
+          id,
+          clientRowId,
+          user.id,
+          {
+            expectedContentHash: dto.expectedContentHash,
+            eventId: dto.eventId,
+            authorizationNote: dto.authorizationNote,
+            authorizedBy: user.id,
+            note: dto.note,
+          },
+        ),
+      };
+    } catch (error: unknown) {
+      toHttpError(error);
+    }
+  }
+
+  @Get(':id/actions')
+  async listActions(@Param('id') id: string, @GetUser() user: User) {
+    try {
+      return { data: await this.managementService.listActions(id, user.id) };
     } catch (error: unknown) {
       toHttpError(error);
     }

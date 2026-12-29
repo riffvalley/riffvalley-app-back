@@ -51,11 +51,11 @@ export const CATALOG_IMPORT_TERMINAL_STATUSES: CatalogImportStatus[] = [
 )
 @Check(
   'CHK_catalog_imports_counters_nonnegative',
-  `"total_rows" >= 0 AND "pending_rows" >= 0 AND "processing_rows" >= 0 AND "created_rows" >= 0 AND "unchanged_rows" >= 0 AND "updated_rows" >= 0 AND "conflict_rows" >= 0 AND "invalid_rows" >= 0 AND "failed_rows" >= 0 AND "processed_rows" >= 0 AND "version" >= 0`,
+  `"total_rows" >= 0 AND "pending_rows" >= 0 AND "processing_rows" >= 0 AND "created_rows" >= 0 AND "unchanged_rows" >= 0 AND "updated_rows" >= 0 AND "conflict_rows" >= 0 AND "invalid_rows" >= 0 AND "failed_rows" >= 0 AND "discarded_rows" >= 0 AND "processed_rows" >= 0 AND "version" >= 0 AND "retry_count" >= 0`,
 )
 @Check(
   'CHK_catalog_imports_counters_consistent',
-  `"processed_rows" = "created_rows" + "unchanged_rows" + "updated_rows" + "conflict_rows" + "invalid_rows" + "failed_rows" AND "pending_rows" + "processing_rows" + "processed_rows" = "total_rows"`,
+  `"processed_rows" = "created_rows" + "unchanged_rows" + "updated_rows" + "conflict_rows" + "invalid_rows" + "failed_rows" + "discarded_rows" AND "pending_rows" + "processing_rows" + "processed_rows" = "total_rows"`,
 )
 @Index('IDX_catalog_imports_owner_created', ['ownerId', 'createdAt'])
 @Index('IDX_catalog_imports_status', ['status'])
@@ -111,6 +111,12 @@ export class CatalogImport {
 
   @Column('integer', { name: 'failed_rows', default: 0 })
   failedRows: number;
+
+  @Column('integer', { name: 'discarded_rows', default: 0 })
+  discardedRows: number;
+
+  @Column('integer', { name: 'retry_count', default: 0 })
+  retryCount: number;
 
   @Column('integer', { name: 'processed_rows', default: 0 })
   processedRows: number;

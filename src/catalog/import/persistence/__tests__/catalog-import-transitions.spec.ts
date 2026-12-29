@@ -33,14 +33,14 @@ describe('catalog import transitions', () => {
     }
   });
 
-  it('keeps terminal import states closed', () => {
+  it('keeps terminal import states closed except retry reopening', () => {
+    expect(CATALOG_IMPORT_TRANSITIONS['cancelled']).toEqual([]);
     for (const from of [
-      'cancelled',
       'succeeded',
       'partially_succeeded',
       'failed',
     ] as const) {
-      expect(CATALOG_IMPORT_TRANSITIONS[from]).toEqual([]);
+      expect(CATALOG_IMPORT_TRANSITIONS[from]).toEqual(['queued']);
       expect(isCatalogImportTransitionAllowed(from, 'running')).toBe(false);
     }
   });
@@ -67,7 +67,10 @@ describe('catalog import transitions', () => {
   });
 
   it('moves rows through processing exactly once', () => {
-    expect(CATALOG_IMPORT_ROW_TRANSITIONS['pending']).toEqual(['processing']);
+    expect(CATALOG_IMPORT_ROW_TRANSITIONS['pending']).toEqual([
+      'processing',
+      'discarded',
+    ]);
     for (const outcome of [
       'created',
       'unchanged',
@@ -115,6 +118,34 @@ describe('catalog import transitions', () => {
     expect(isCatalogImportRowTransitionAllowed('created', 'pending')).toBe(
       false,
     );
+  });
+
+  it('pauses queued and running imports', () => {
+    expect(isCatalogImportTransitionAllowed('running', 'paused')).toBe(true);
+    expect(isCatalogImportTransitionAllowed('queued', 'paused')).toBe(true);
+    expect(isCatalogImportTransitionAllowed('paused', 'queued')).toBe(false);
+  });
+
+  it('discards open and reviewable rows', () => {
+    for (const from of [
+      'pending',
+      'processing',
+      'conflict',
+      'invalid',
+      'failed',
+    ] as const) {
+      expect(isCatalogImportRowTransitionAllowed(from, 'discarded')).toBe(true);
+    }
+    for (const from of [
+      'created',
+      'unchanged',
+      'updated',
+      'discarded',
+    ] as const) {
+      expect(isCatalogImportRowTransitionAllowed(from, 'discarded')).toBe(
+        false,
+      );
+    }
   });
 });
 

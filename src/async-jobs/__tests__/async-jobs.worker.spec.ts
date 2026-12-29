@@ -28,6 +28,9 @@ describe('AsyncJobsWorker', () => {
       getClaimedJob: jest.fn().mockResolvedValue(claim),
       heartbeatJob: jest.fn().mockResolvedValue(true),
       claimItems: jest.fn(),
+      renewJobLease: jest
+        .fn()
+        .mockResolvedValue(new Date(Date.now() + 120_000)),
       getClaimedItem: jest.fn().mockResolvedValue(item),
       readJobPayloadRow: jest.fn().mockResolvedValue([{ payload: {} }]),
       readItemPayloadRow: jest.fn().mockResolvedValue([{ payload: {} }]),
@@ -67,10 +70,44 @@ describe('AsyncJobsWorker', () => {
     );
     expect(jobsService.finalizeJob).toHaveBeenCalledWith(
       'job-1',
-      lockedUntil,
+      expect.any(Date),
       expect.any(String),
     );
     expect(jobsService.retryItemOrFail).not.toHaveBeenCalled();
+  });
+
+  it('renews the job lease between item batches', async () => {
+    const { worker, jobsService } = createWorker();
+    jobsService.claimItems
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([]);
+
+    await worker.processBatch();
+
+    expect(jobsService.renewJobLease).toHaveBeenCalledTimes(2);
+    expect(jobsService.renewJobLease).toHaveBeenCalledWith(
+      'job-1',
+      expect.any(String),
+      expect.any(Number),
+    );
+    expect(jobsService.finalizeJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops processing when the job lease is lost', async () => {
+    const { worker, jobsService } = createWorker();
+    jobsService.claimItems
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([]);
+    jobsService.renewJobLease.mockResolvedValueOnce(
+      new Date(Date.now() + 120_000),
+    );
+    jobsService.renewJobLease.mockResolvedValueOnce(null);
+
+    await worker.processBatch();
+
+    expect(jobsService.finalizeJob).not.toHaveBeenCalled();
   });
 
   it('retries a transient failure with bounded backoff', async () => {

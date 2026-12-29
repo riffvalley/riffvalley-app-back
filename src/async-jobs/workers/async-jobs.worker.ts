@@ -103,9 +103,16 @@ export class AsyncJobsWorker implements OnModuleInit, OnModuleDestroy {
         this.settings.leaseSeconds,
         this.workerId,
       );
+      if (claims.length > 0) {
+        this.logger.log(
+          `async_job_worker_claim workerId=${this.workerId} jobs=${claims.length} jobIds=${claims.map((claim) => claim.jobId).join(',')}`,
+        );
+      }
       for (const claim of claims) await this.processJob(claim);
     } catch {
-      this.logger.warn('async_job_worker_batch_failed');
+      this.logger.warn(
+        `async_job_worker_batch_failed workerId=${this.workerId}`,
+      );
     } finally {
       this.running = false;
     }
@@ -131,6 +138,7 @@ export class AsyncJobsWorker implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    let lockedUntil = job.lockedUntil;
     for (;;) {
       const items = await this.asyncJobsService.claimItems(
         job.jobId,
@@ -140,17 +148,29 @@ export class AsyncJobsWorker implements OnModuleInit, OnModuleDestroy {
       );
       if (items.length === 0) break;
       for (const item of items) await this.processItem(job, item);
+      const renewed = await this.asyncJobsService.renewJobLease(
+        job.jobId,
+        this.workerId,
+        this.settings.leaseSeconds,
+      );
+      if (!renewed) {
+        this.logger.debug(
+          `async_job_lease_lost workerId=${this.workerId} jobId=${job.jobId}`,
+        );
+        return;
+      }
+      lockedUntil = renewed;
     }
 
     const finalized = await this.asyncJobsService.finalizeJob(
       job.jobId,
-      job.lockedUntil,
+      lockedUntil,
       this.workerId,
     );
     if (!finalized) {
       await this.asyncJobsService.heartbeatJob(
         job.jobId,
-        job.lockedUntil,
+        lockedUntil,
         this.workerId,
       );
     }
@@ -229,7 +249,7 @@ export class AsyncJobsWorker implements OnModuleInit, OnModuleDestroy {
         message,
       );
       this.logger.warn(
-        `async_job_item_attempt_failed job_id=${itemIdShort(item.itemId)} attempt=${item.attemptCount}`,
+        `async_job_item_attempt_failed workerId=${this.workerId} jobId=${job.jobId} itemId=${item.itemId} attempt=${item.attemptCount}`,
       );
     }
   }
@@ -311,8 +331,4 @@ export class AsyncJobsWorker implements OnModuleInit, OnModuleDestroy {
     }
     return value;
   }
-}
-
-function itemIdShort(itemId: string): string {
-  return itemId.slice(0, 8);
 }

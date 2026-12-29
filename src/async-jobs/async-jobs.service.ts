@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import type { AsyncJobItemStatus } from './entities/async-job-item.entity';
@@ -44,6 +44,33 @@ export type AsyncJobFinalStatus =
   | 'failed'
   | 'cancelled';
 
+export type AsyncJobSnapshot = {
+  id: string;
+  kind: string;
+  status: string;
+  priority: number;
+  payload: Record<string, unknown>;
+  attemptCount: number;
+  maxAttempts: number;
+  availableAt: Date;
+  lockedUntil: Date | null;
+  lockedBy: string | null;
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  finishedAt: Date | null;
+};
+
+export type AsyncJobItemSnapshot = {
+  id: string;
+  jobId: string;
+  inputIndex: number;
+  status: string;
+  payload: Record<string, unknown>;
+  attemptCount: number;
+  maxAttempts: number;
+};
+
 export type RequeueOutcome = 'requeued' | 'failed';
 
 type IdRow = { id: string };
@@ -79,8 +106,20 @@ export function sanitizeAsyncJobError(error: unknown): string {
   return message.slice(0, 2000);
 }
 
+const ASYNC_JOB_INSERT_CHUNK_SIZE = 500;
+
+function chunkArray<T>(values: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let start = 0; start < values.length; start += size) {
+    chunks.push(values.slice(start, start + size));
+  }
+  return chunks;
+}
+
 @Injectable()
 export class AsyncJobsService {
+  private readonly logger = new Logger(AsyncJobsService.name);
+
   constructor(private readonly dataSource: DataSource) {}
 
   async registerJob(
@@ -230,6 +269,49 @@ export class AsyncJobsService {
          AND locked_until = $3 AND locked_by = $4
        RETURNING id`,
       [jobId, status, lockedUntil, workerId, lastError ?? null],
+    )) as IdRow[];
+    return rows.length > 0;
+  }
+
+  async pauseJob(jobId: string): Promise<boolean> {
+    const rows = (await this.dataSource.query(
+      `UPDATE async_jobs
+       SET status = 'paused',
+           locked_until = NULL,
+           locked_by = NULL,
+           updated_at = clock_timestamp()
+       WHERE id = $1 AND status IN ('queued', 'leased')
+       RETURNING id`,
+      [jobId],
+    )) as IdRow[];
+    return rows.length > 0;
+  }
+
+  async resumeJob(jobId: string): Promise<boolean> {
+    const rows = (await this.dataSource.query(
+      `UPDATE async_jobs
+       SET status = 'queued',
+           available_at = clock_timestamp(),
+           updated_at = clock_timestamp()
+       WHERE id = $1 AND status = 'paused'
+       RETURNING id`,
+      [jobId],
+    )) as IdRow[];
+    return rows.length > 0;
+  }
+
+  async cancelJob(jobId: string, lastError?: string): Promise<boolean> {
+    const rows = (await this.dataSource.query(
+      `UPDATE async_jobs
+       SET status = 'cancelled',
+           locked_until = NULL,
+           locked_by = NULL,
+           last_error = COALESCE($2, last_error),
+           updated_at = clock_timestamp(),
+           finished_at = clock_timestamp()
+       WHERE id = $1 AND status IN ('queued', 'leased', 'paused')
+       RETURNING id`,
+      [jobId, lastError ?? null],
     )) as IdRow[];
     return rows.length > 0;
   }
@@ -460,10 +542,16 @@ export class AsyncJobsService {
       [batchSize, baseBackoffSeconds, maxBackoffSeconds],
     )) as Array<{ requeued: number }>;
 
-    return {
+    const result = {
       jobs: jobs[0]?.requeued ?? 0,
       items: items[0]?.requeued ?? 0,
     };
+    if (result.jobs > 0 || result.items > 0) {
+      this.logger.warn(
+        `async_job_leases_requeued jobs=${result.jobs} items=${result.items}`,
+      );
+    }
+    return result;
   }
 
   async failExhausted(
@@ -522,10 +610,114 @@ export class AsyncJobsService {
       [batchSize, defaultError],
     )) as Array<{ failed: number }>;
 
-    return {
+    const result = {
       jobs: jobs[0]?.failed ?? 0,
       items: items[0]?.failed ?? 0,
     };
+    if (result.jobs > 0 || result.items > 0) {
+      this.logger.warn(
+        `async_job_attempts_exhausted jobs=${result.jobs} items=${result.items}`,
+      );
+    }
+    return result;
+  }
+
+  async getJob(jobId: string): Promise<AsyncJobSnapshot | null> {
+    const rows = (await this.dataSource.query(
+      `SELECT id, kind, status, priority, payload, attempt_count, max_attempts,
+              available_at, locked_until, locked_by, last_error,
+              created_at, updated_at, finished_at
+       FROM async_jobs WHERE id = $1`,
+      [jobId],
+    )) as Array<{
+      id: string;
+      kind: string;
+      status: string;
+      priority: number;
+      payload: Record<string, unknown>;
+      attempt_count: number;
+      max_attempts: number;
+      available_at: Date;
+      locked_until: Date | null;
+      locked_by: string | null;
+      last_error: string | null;
+      created_at: Date;
+      updated_at: Date;
+      finished_at: Date | null;
+    }>;
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      kind: row.kind,
+      status: row.status,
+      priority: row.priority,
+      payload: row.payload,
+      attemptCount: row.attempt_count,
+      maxAttempts: row.max_attempts,
+      availableAt: row.available_at,
+      lockedUntil: row.locked_until,
+      lockedBy: row.locked_by,
+      lastError: row.last_error,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      finishedAt: row.finished_at,
+    };
+  }
+
+  async countItemsByStatus(jobId: string): Promise<{
+    queued: number;
+    leased: number;
+    succeeded: number;
+    failed: number;
+  }> {
+    const rows = (await this.dataSource.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE status = 'queued')::integer AS queued,
+         COUNT(*) FILTER (WHERE status = 'leased')::integer AS leased,
+         COUNT(*) FILTER (WHERE status = 'succeeded')::integer AS succeeded,
+         COUNT(*) FILTER (WHERE status = 'failed')::integer AS failed
+       FROM async_job_items
+       WHERE job_id = $1`,
+      [jobId],
+    )) as Array<{
+      queued: number;
+      leased: number;
+      succeeded: number;
+      failed: number;
+    }>;
+    const row = rows[0] ?? { queued: 0, leased: 0, succeeded: 0, failed: 0 };
+    return {
+      queued: row.queued,
+      leased: row.leased,
+      succeeded: row.succeeded,
+      failed: row.failed,
+    };
+  }
+
+  async listJobItems(jobId: string): Promise<AsyncJobItemSnapshot[]> {
+    const rows = (await this.dataSource.query(
+      `SELECT id, job_id, input_index, status, payload, attempt_count, max_attempts
+       FROM async_job_items WHERE job_id = $1 ORDER BY input_index`,
+      [jobId],
+    )) as Array<{
+      id: string;
+      job_id: string;
+      input_index: number;
+      status: string;
+      payload: Record<string, unknown>;
+      attempt_count: number;
+      max_attempts: number;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      jobId: row.job_id,
+      inputIndex: row.input_index,
+      status: row.status,
+      payload: row.payload,
+      attemptCount: row.attempt_count,
+      maxAttempts: row.max_attempts,
+    }));
   }
 
   async readJobPayloadRow(
@@ -572,40 +764,83 @@ export class AsyncJobsService {
     return Number(rows[0]?.deleted_count ?? 0);
   }
 
+  async renewJobLease(
+    jobId: string,
+    workerId: string,
+    leaseSeconds: number,
+  ): Promise<Date | null> {
+    const rows = (await this.dataSource.query(
+      `UPDATE async_jobs
+       SET locked_until = date_trunc('milliseconds', clock_timestamp())
+         + ($3 * INTERVAL '1 second'),
+           heartbeat_at = clock_timestamp(),
+           updated_at = clock_timestamp()
+       WHERE id = $1 AND status = 'leased' AND locked_by = $2
+       RETURNING locked_until`,
+      [jobId, workerId, leaseSeconds],
+    )) as Array<{ locked_until: Date }>;
+    return rows[0]?.locked_until ?? null;
+  }
+
   private async insertItems(
     manager: EntityManager,
     jobId: string,
     items: RegisterAsyncJobItemOptions[] | undefined,
   ): Promise<void> {
     if (!items || items.length === 0) return;
-    for (const [inputIndex, item] of items.entries()) {
-      if (item.idempotencyKey !== undefined) {
-        await manager.query(
-          `INSERT INTO async_job_items (id, job_id, input_index, payload, idempotency_key, max_attempts)
-           VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [
-            randomUUID(),
-            jobId,
-            inputIndex,
-            item.payload ?? {},
-            item.idempotencyKey,
-            item.maxAttempts ?? 5,
-          ],
+    const keyed: Array<{ item: RegisterAsyncJobItemOptions; index: number }> =
+      [];
+    const plain: Array<{ item: RegisterAsyncJobItemOptions; index: number }> =
+      [];
+    for (const [index, item] of items.entries()) {
+      if (item.idempotencyKey !== undefined) keyed.push({ item, index });
+      else plain.push({ item, index });
+    }
+    for (const chunk of chunkArray(keyed, ASYNC_JOB_INSERT_CHUNK_SIZE)) {
+      const values: string[] = [];
+      const params: unknown[] = [];
+      for (const { item, index } of chunk) {
+        const base = params.length;
+        values.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`,
         );
-      } else {
-        await manager.query(
-          `INSERT INTO async_job_items (id, job_id, input_index, payload, max_attempts)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [
-            randomUUID(),
-            jobId,
-            inputIndex,
-            item.payload ?? {},
-            item.maxAttempts ?? 5,
-          ],
+        params.push(
+          randomUUID(),
+          jobId,
+          index,
+          item.payload ?? {},
+          item.idempotencyKey,
+          item.maxAttempts ?? 5,
         );
       }
+      await manager.query(
+        `INSERT INTO async_job_items (id, job_id, input_index, payload, idempotency_key, max_attempts)
+         VALUES ${values.join(', ')}
+         ON CONFLICT (idempotency_key) DO NOTHING`,
+        params,
+      );
+    }
+    for (const chunk of chunkArray(plain, ASYNC_JOB_INSERT_CHUNK_SIZE)) {
+      const values: string[] = [];
+      const params: unknown[] = [];
+      for (const { item, index } of chunk) {
+        const base = params.length;
+        values.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5})`,
+        );
+        params.push(
+          randomUUID(),
+          jobId,
+          index,
+          item.payload ?? {},
+          item.maxAttempts ?? 5,
+        );
+      }
+      await manager.query(
+        `INSERT INTO async_job_items (id, job_id, input_index, payload, max_attempts)
+         VALUES ${values.join(', ')}`,
+        params,
+      );
     }
   }
 }
