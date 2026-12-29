@@ -257,7 +257,7 @@ export class CatalogImportExecutionHandler
           details: error.details,
           eventId: error.eventId,
         });
-        throw new AsyncJobTerminalError(error.message);
+        return;
       }
       if (error instanceof AsyncJobTerminalError || isIntegrityError(error)) {
         await this.failRowIfOpen(
@@ -704,7 +704,8 @@ export class CatalogImportExecutionHandler
     name: string | null;
   } | null> {
     const rows = (await manager.query(
-      `SELECT venue_id, start_date, type, name FROM events WHERE id = $1`,
+      `SELECT venue_id, start_date::text AS start_date, type, name
+       FROM events WHERE id = $1`,
       [eventId],
     )) as Array<{
       venue_id: string;

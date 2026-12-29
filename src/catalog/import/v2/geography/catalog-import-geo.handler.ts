@@ -9,8 +9,12 @@ import { AsyncJobHandlerRegistry } from 'src/async-jobs/registry/async-job-handl
 import { NominatimGeocoderService } from 'src/catalog/venues/localities/nominatim-geocoder.service';
 import { Locality } from 'src/catalog/venues/entities/locality.entity';
 import { AdministrativeRegion } from 'src/catalog/administrative-regions/entities/administrative-region.entity';
+import { Country } from 'src/catalog/countries/entities/country.entity';
 import { normalizeGeography } from 'src/catalog/geography/helpers/normalize-geography';
-import { CATALOG_IMPORT_GEO_JOB_KIND } from './catalog-import-geo.service';
+import {
+  CATALOG_IMPORT_GEO_JOB_KIND,
+  CatalogImportGeoService,
+} from './catalog-import-geo.service';
 import { upsertGeoCache } from './geo-cache';
 
 type GeoCacheRow = {
@@ -56,6 +60,7 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
     private readonly registry: AsyncJobHandlerRegistry,
     private readonly dataSource: DataSource,
     private readonly geocoder: NominatimGeocoderService,
+    private readonly geoService: CatalogImportGeoService,
   ) {}
 
   onModuleInit(): void {
@@ -68,80 +73,97 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
     if (!geoKey) {
       throw new Error('Geo item is missing its lookup key');
     }
-    // Deliberately no transaction and no receipts here: every step below is
-    // idempotent on the cache primary key, the external fetch runs through
-    // the geocoder's own short-lived runner, and last-writer-wins converges.
-    const cached = await this.loadCacheEntry(geoKey);
-    if (cached && this.isFresh(cached)) return;
-
-    const localityId = textValue(payload['localityId']);
-    const city = textValue(payload['city']);
-    const province = textValue(payload['province']);
-    const regionId = textValue(payload['regionId']);
-
-    const resolved = await this.resolveLocality(
-      geoKey,
-      localityId,
-      city,
-      province,
-      regionId,
-    );
-    if (!resolved) return;
-    const { locality, localityId: realId } = resolved;
-    if (locality.latitude !== null && locality.longitude !== null) {
-      await this.storeResolved(geoKey, locality, realId);
-      return;
-    }
-    if (!locality.name.trim()) {
-      await this.storeNeedsReview(geoKey, realId, 'EMPTY_PLACE_NAME');
-      return;
-    }
-
-    let result: Awaited<ReturnType<NominatimGeocoderService['geocode']>>;
+    const runId = textValue(payload['runId']);
     try {
-      result = await this.geocoder.geocode(locality);
-    } catch (error) {
+      // Deliberately no transaction and no receipts here: every step below is
+      // idempotent on the cache primary key, the external fetch runs through
+      // the geocoder's own short-lived runner, and last-writer-wins converges.
+      const cached = await this.loadCacheEntry(geoKey);
+      if (cached && this.isFresh(cached)) return;
+
+      const localityId = textValue(payload['localityId']);
+      const city = textValue(payload['city']);
+      const province = textValue(payload['province']);
+      const regionId = textValue(payload['regionId']);
+
+      const resolved = await this.resolveLocality(
+        geoKey,
+        localityId,
+        city,
+        province,
+        regionId,
+      );
+      if (!resolved) return;
+      const { locality, localityId: realId } = resolved;
+      if (locality.latitude !== null && locality.longitude !== null) {
+        await this.storeResolved(geoKey, locality, realId);
+        return;
+      }
+      if (!locality.name.trim()) {
+        await this.storeNeedsReview(geoKey, realId, 'EMPTY_PLACE_NAME');
+        return;
+      }
+
+      let result: Awaited<ReturnType<NominatimGeocoderService['geocode']>>;
+      try {
+        result = await this.geocoder.geocode(locality);
+      } catch (error) {
+        await this.storeTransientError(
+          geoKey,
+          realId,
+          cached?.attempts ?? 0,
+          error instanceof Error ? error.message : 'Geocoder call failed',
+          this.describeQuery(locality),
+        );
+        throw error instanceof Error
+          ? error
+          : new Error('Geocoder call failed');
+      }
+
+      if (result.status === 'geocoded' || result.status === 'cached') {
+        await this.storeResolved(geoKey, locality, realId, result);
+        return;
+      }
+      if (result.status === 'not_found') {
+        await upsertGeoCache(this.dataSource, {
+          key: geoKey,
+          localityId: realId,
+          status: 'not_found',
+          latitude: null,
+          longitude: null,
+          osmType: null,
+          osmId: null,
+          lastError: 'Nominatim returned no match',
+          nextRetryAt: new Date(Date.now() + NOT_FOUND_TTL_MS),
+          query: this.describeQuery(locality),
+        });
+        return;
+      }
+      if (result.status === 'ambiguous') {
+        await this.storeNeedsReview(geoKey, realId, 'AMBIGUOUS_MATCH');
+        return;
+      }
       await this.storeTransientError(
         geoKey,
         realId,
         cached?.attempts ?? 0,
-        error instanceof Error ? error.message : 'Geocoder call failed',
+        'Nominatim temporarily unavailable',
         this.describeQuery(locality),
       );
-      throw error instanceof Error ? error : new Error('Geocoder call failed');
+      throw new Error('Nominatim temporarily unavailable');
+    } finally {
+      if (runId) {
+        try {
+          await this.geoService.finalizeGeoRunIfQuiet(runId);
+        } catch (error: unknown) {
+          this.logger.warn(
+            `finalize failed for geo run ${runId}: ${
+              error instanceof Error ? error.message : 'unknown'
+            }`,
+          );
+        }
+      }
     }
-
-    if (result.status === 'geocoded' || result.status === 'cached') {
-      await this.storeResolved(geoKey, locality, realId, result);
-      return;
-    }
-    if (result.status === 'not_found') {
-      await upsertGeoCache(this.dataSource, {
-        key: geoKey,
-        localityId: realId,
-        status: 'not_found',
-        latitude: null,
-        longitude: null,
-        osmType: null,
-        osmId: null,
-        lastError: 'Nominatim returned no match',
-        nextRetryAt: new Date(Date.now() + NOT_FOUND_TTL_MS),
-        query: this.describeQuery(locality),
-      });
-      return;
-    }
-    if (result.status === 'ambiguous') {
-      await this.storeNeedsReview(geoKey, realId, 'AMBIGUOUS_MATCH');
-      return;
-    }
-    await this.storeTransientError(
-      geoKey,
-      realId,
-      cached?.attempts ?? 0,
-      'Nominatim temporarily unavailable',
-      this.describeQuery(locality),
-    );
-    throw new Error('Nominatim temporarily unavailable');
   }
 
   private async loadCacheEntry(key: string): Promise<GeoCacheRow | null> {
@@ -251,16 +273,19 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
        JOIN administrative_regions AS r ON r.id = l.administrative_region_id
        JOIN country AS c ON c.id = r.country_id
        WHERE l.name_normalized = $1
-         AND ($2::text IS NULL OR l.province_normalized = $2 OR l.province_normalized = '')
-         AND ($3::text IS NULL OR l.administrative_region_id = $3)`,
+         AND (l.province_normalized = $2 OR $2 IS NULL OR l.province_normalized = '')
+         AND (l.administrative_region_id = $3 OR $3 IS NULL)`,
       [nameKey, provinceKey, regionId],
     )) as LocalityLookupRow[];
   }
 
   private toLocalityEntity(row: LocalityLookupRow): Locality {
+    const country = new Country();
+    country.name = row.country_name;
     const region = new AdministrativeRegion();
     region.id = row.administrative_region_id;
     region.name = row.region_name;
+    region.country = country;
     const locality = new Locality();
     locality.id = row.id;
     locality.name = row.name;

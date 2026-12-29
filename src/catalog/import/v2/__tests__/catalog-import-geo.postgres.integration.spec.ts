@@ -31,6 +31,25 @@ function assertIsolatedTarget(): void {
   }
 }
 
+function transientvilleResult() {
+  return [
+    {
+      name: 'Transientville',
+      lat: '43.100',
+      lon: '-2.100',
+      osm_type: 'node',
+      osm_id: 999,
+      address: {
+        city: 'Transientville',
+        county: 'Bizkaia',
+        state: 'Basque Country',
+        country: 'Spain',
+      },
+      namedetails: { name: 'Transientville' },
+    },
+  ];
+}
+
 function bilbaoResult() {
   return [
     {
@@ -111,6 +130,7 @@ integrationSuite('Catalog import geography PostgreSQL', () => {
     dataSource = new DataSource({
       ...connectionOptions,
       schema: schemaName,
+      entities: ['src/**/*.entity.ts'],
       extra: { max: 8, options: `-c search_path=${schemaName},public` },
     });
     await dataSource.initialize();
@@ -118,6 +138,7 @@ integrationSuite('Catalog import geography PostgreSQL', () => {
     await runner.connect();
     await runner.startTransaction();
     try {
+      await runner.query(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`);
       await runner.query(`CREATE TABLE users (id uuid PRIMARY KEY)`);
       await runner.query(
         `CREATE TABLE country (id uuid PRIMARY KEY, name varchar(255) NOT NULL, "isoCode" varchar(50))`,
@@ -128,7 +149,9 @@ integrationSuite('Catalog import geography PostgreSQL', () => {
            name varchar(150) NOT NULL,
            name_normalized varchar(180) NOT NULL DEFAULT '',
            code varchar(32),
-           country_id uuid NOT NULL
+           country_id uuid NOT NULL,
+           created_at timestamptz NOT NULL DEFAULT now(),
+           updated_at timestamptz NOT NULL DEFAULT now()
          )`,
       );
       await runner.query(
@@ -149,6 +172,21 @@ integrationSuite('Catalog import geography PostgreSQL', () => {
       );
       await runner.query(
         `CREATE TABLE venues (id uuid PRIMARY KEY, locality_id uuid)`,
+      );
+      await runner.query(
+        `CREATE TABLE events (
+           id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+           type text NOT NULL,
+           name varchar(240),
+           start_date date NOT NULL,
+           end_date date,
+           venue_id uuid NOT NULL REFERENCES venues(id),
+           tour_id uuid,
+           price text,
+           other_info text,
+           created_at timestamptz NOT NULL DEFAULT now(),
+           updated_at timestamptz NOT NULL DEFAULT now()
+         )`,
       );
       await runner.query(
         `CREATE TABLE locality_geocoding_rate_limit (
@@ -207,6 +245,7 @@ integrationSuite('Catalog import geography PostgreSQL', () => {
       new AsyncJobHandlerRegistry(),
       dataSource,
       new NominatimGeocoderService(dataSource, config),
+      geoService,
     );
     fetchSpy = jest.spyOn(globalThis, 'fetch');
   });
@@ -282,6 +321,11 @@ integrationSuite('Catalog import geography PostgreSQL', () => {
   });
 
   it('recovers a transient provider failure on retry', async () => {
+    const transientLocId = randomUUID();
+    await dataSource.query(
+      `INSERT INTO localities (id, name, name_normalized, province, province_normalized, administrative_region_id)
+       VALUES ('${transientLocId}', 'Transientville', 'transientville', 'Bizkaia', 'bizkaia', '${regionId}')`,
+    );
     fetchSpy.mockImplementation(async () => {
       throw new Error('connection reset');
     });
@@ -289,9 +333,9 @@ integrationSuite('Catalog import geography PostgreSQL', () => {
       ownerId,
       source: 'api',
     });
-    const key = `locality:${bilbaoId}`;
+    const key = `locality:${transientLocId}`;
     await importsService.addRows(created.id, ownerId, [
-      { clientRowId: randomUUID(), raw: { localityId: bilbaoId } },
+      { clientRowId: randomUUID(), raw: { localityId: transientLocId } },
     ]);
     await geoService.prepareGeo(created.id, ownerId);
     const job = await jobsService.getJob(
@@ -321,7 +365,7 @@ integrationSuite('Catalog import geography PostgreSQL', () => {
       [key],
     );
     fetchSpy.mockImplementation(async () => {
-      return { ok: true, json: async () => bilbaoResult() } as Response;
+      return { ok: true, json: async () => transientvilleResult() } as Response;
     });
     await geoHandler.handleItem({
       jobId: job.id,

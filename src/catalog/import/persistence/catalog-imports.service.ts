@@ -80,7 +80,58 @@ export type AuthorizedRowUpdateOptions = {
   authorizationNote: string;
   reasonCode?: string;
   message?: string;
+  details?: Record<string, unknown> | null;
 };
+
+export type DiscardRowOptions = {
+  expectedContentHash: string;
+  authorizedBy: string;
+  authorizationNote: string;
+  reasonCode?: string;
+  message?: string;
+  auditNote?: string | null;
+};
+
+export type ResolveConflictedRowOptions = {
+  expectedContentHash: string;
+  eventId: string;
+  authorizedBy: string;
+  authorizationNote: string;
+  auditNote?: string | null;
+};
+
+type RowIdentity = {
+  source: string;
+  externalId: string;
+  url: string | null;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readRowIdentity(
+  provenance: Record<string, unknown> | null,
+): RowIdentity | null {
+  if (!isRecord(provenance)) return null;
+  const sourceValue = provenance['source'];
+  const externalValue = provenance['externalId'];
+  const urlValue = provenance['url'];
+  if (typeof sourceValue !== 'string' || typeof externalValue !== 'string') {
+    return null;
+  }
+  const source = sourceValue.trim().toLowerCase();
+  const externalId = externalValue.trim();
+  if (!source || !externalId) return null;
+  return {
+    source,
+    externalId,
+    url:
+      typeof urlValue === 'string' && urlValue.trim() !== ''
+        ? urlValue.trim()
+        : null,
+  };
+}
 
 export type ImportCounters = {
   total: number;
@@ -210,6 +261,14 @@ const ROW_COUNTER_COLUMNS: Record<CatalogImportRowStatus, string> = {
   discarded: 'discarded_rows',
 };
 
+const DISCARDABLE_ROW_STATUSES: CatalogImportRowStatus[] = [
+  'pending',
+  'processing',
+  'conflict',
+  'invalid',
+  'failed',
+];
+
 const TERMINAL_OUTCOME_STATUSES: CatalogImportRowStatus[] = [
   'created',
   'unchanged',
@@ -235,6 +294,15 @@ const OUTCOME_STATUSES_REQUIRING_REASON: CatalogImportRowStatus[] = [
 
 function truncateText(value: string, maxLength: number): string {
   return value.length > maxLength ? value.slice(0, maxLength) : value;
+}
+
+/**
+ * TypeORM raw queries resolve UPDATE/DELETE statements to a
+ * `[rows, affectedCount]` tuple and SELECT/INSERT ones to plain row arrays.
+ * Every `UPDATE ... RETURNING` read must go through this helper.
+ */
+function firstUpdatedRecord<T>(result: [T[], number]): T | undefined {
+  return result[0]?.[0];
 }
 
 function toImportSnapshot(row: ImportDbRow): CatalogImportSnapshot {
@@ -461,24 +529,16 @@ export class CatalogImportsService {
       const contentHash = hashImportPayload(raw, normalized);
       const updated = (await manager.query(
         `UPDATE catalog_import_rows
-         SET raw = $4,
-             normalized = $5,
-             content_hash = $6,
-             provenance = COALESCE($7, provenance),
+         SET raw = $3,
+             normalized = $4,
+             content_hash = $5,
+             provenance = COALESCE($6, provenance),
              updated_at = clock_timestamp()
          WHERE id = $1 AND import_id = $2 AND status = 'pending'
          RETURNING *`,
-        [
-          row.id,
-          importId,
-          row.status,
-          raw,
-          normalized,
-          contentHash,
-          provenance ?? null,
-        ],
-      )) as Array<RowDbRow & { import_status: CatalogImportStatus }>;
-      const snapshot = updated[0];
+        [row.id, importId, raw, normalized, contentHash, provenance ?? null],
+      )) as [Array<RowDbRow & { import_status: CatalogImportStatus }>, number];
+      const snapshot = firstUpdatedRecord(updated);
       if (!snapshot) {
         throw new CatalogImportTransitionError(
           'Row changed concurrently during edition',
@@ -530,8 +590,8 @@ export class CatalogImportsService {
          WHERE id = $1
          RETURNING *`,
         [importId, to, now, options.lastError ?? null],
-      )) as ImportDbRow[];
-      const row = rows[0];
+      )) as [ImportDbRow[], number];
+      const row = firstUpdatedRecord(rows);
       if (!row) throw new Error('Catalog import transition returned no row');
       return toImportSnapshot(row);
     });
@@ -605,7 +665,7 @@ export class CatalogImportsService {
             ? null
             : truncateText(options.authorizationNote, 2000),
         ],
-      )) as Array<RowDbRow & { import_status: CatalogImportStatus }>;
+      )) as [Array<RowDbRow & { import_status: CatalogImportStatus }>, number];
       await manager.query(
         `UPDATE catalog_imports
          SET ${deltas
@@ -618,7 +678,7 @@ export class CatalogImportsService {
          WHERE id = $1`,
         [importId],
       );
-      const snapshot = updated[0];
+      const snapshot = firstUpdatedRecord(updated);
       if (!snapshot)
         throw new Error('Catalog import row update returned no row');
       return toRowSnapshot({ ...snapshot, import_status: row.import_status });
@@ -651,6 +711,7 @@ export class CatalogImportsService {
              event_id = $4,
              reason_code = COALESCE($5, reason_code),
              message = COALESCE($6, message),
+             details = COALESCE(details, '{}'::jsonb) || COALESCE($9::jsonb, '{}'::jsonb),
              authorized_by = $7,
              authorized_at = clock_timestamp(),
              authorization_note = $8,
@@ -667,10 +728,11 @@ export class CatalogImportsService {
             ? null
             : truncateText(options.message, 2000),
           options.authorizedBy,
-          options.authorizationNote,
+          truncateText(options.authorizationNote, 2000),
+          options.details ?? null,
         ],
-      )) as Array<RowDbRow & { import_status: CatalogImportStatus }>;
-      const snapshot = updated[0];
+      )) as [Array<RowDbRow & { import_status: CatalogImportStatus }>, number];
+      const snapshot = firstUpdatedRecord(updated);
       if (!snapshot) {
         throw new CatalogImportTransitionError(
           'Row changed concurrently during the authorized update',
@@ -684,6 +746,225 @@ export class CatalogImportsService {
              updated_at = clock_timestamp()
          WHERE id = $1`,
         [importId],
+      );
+      return toRowSnapshot({ ...snapshot, import_status: row.import_status });
+    });
+  }
+
+  async resolveConflictedRow(
+    importId: string,
+    clientRowId: string,
+    ownerId: string,
+    options: ResolveConflictedRowOptions,
+  ): Promise<CatalogImportRowSnapshot> {
+    if (options.authorizationNote.trim().length === 0) {
+      throw new CatalogImportTransitionError(
+        'Resolving a conflict requires an authorization note',
+      );
+    }
+    return this.dataSource.transaction(async (manager) => {
+      const row = await this.lockRow(manager, importId, clientRowId, ownerId);
+      if (row.status !== 'conflict') {
+        throw new CatalogImportTransitionError(
+          `Only conflicted rows can be resolved (current: ${row.status})`,
+        );
+      }
+      if (row.content_hash !== options.expectedContentHash) {
+        throw new CatalogImportTransitionError(
+          'Row content changed since the conflict was presented; reload and decide again',
+        );
+      }
+      const events = (await manager.query(
+        `SELECT id FROM events WHERE id = $1`,
+        [options.eventId],
+      )) as Array<{ id: string }>;
+      if (!events[0]) {
+        throw new CatalogImportTransitionError(
+          'The associated event no longer exists',
+        );
+      }
+      const identity = readRowIdentity(row.provenance);
+      if (identity) {
+        await this.linkIdentity(
+          manager,
+          options.eventId,
+          identity,
+          importId,
+          clientRowId,
+        );
+      }
+      const updated = (await manager.query(
+        `UPDATE catalog_import_rows
+         SET status = 'updated',
+             event_id = $3,
+             details = COALESCE(details, '{}'::jsonb) || $4::jsonb,
+             authorized_by = $5,
+             authorized_at = clock_timestamp(),
+             authorization_note = $6,
+             updated_at = clock_timestamp()
+         WHERE id = $1 AND import_id = $2 AND status = 'conflict'
+         RETURNING *`,
+        [
+          row.id,
+          importId,
+          options.eventId,
+          {
+            resolution: {
+              by: options.authorizedBy,
+              note: options.authorizationNote,
+              eventId: options.eventId,
+            },
+          },
+          options.authorizedBy,
+          truncateText(options.authorizationNote, 2000),
+        ],
+      )) as [Array<RowDbRow & { import_status: CatalogImportStatus }>, number];
+      const snapshot = firstUpdatedRecord(updated);
+      if (!snapshot) {
+        throw new CatalogImportTransitionError(
+          'Row changed concurrently during conflict resolution',
+        );
+      }
+      await manager.query(
+        `UPDATE catalog_imports
+         SET conflict_rows = conflict_rows - 1,
+             updated_rows = updated_rows + 1,
+             version = version + 1,
+             updated_at = clock_timestamp()
+         WHERE id = $1`,
+        [importId],
+      );
+      await manager.query(
+        `INSERT INTO catalog_import_actions (id, import_id, action, actor_id, note)
+         VALUES ($1, $2, 'resolve', $3, $4)`,
+        [
+          randomUUID(),
+          importId,
+          options.authorizedBy,
+          options.auditNote ?? options.authorizationNote,
+        ],
+      );
+      return toRowSnapshot({ ...snapshot, import_status: row.import_status });
+    });
+  }
+
+  private async linkIdentity(
+    manager: EntityManager,
+    eventId: string,
+    identity: RowIdentity,
+    importId: string,
+    clientRowId: string,
+  ): Promise<void> {
+    const linked = (await manager.query(
+      `SELECT event_id FROM event_sources
+       WHERE source = $1 AND external_id = $2
+       LIMIT 1`,
+      [identity.source, identity.externalId],
+    )) as Array<{ event_id: string }>;
+    if (linked[0] && linked[0].event_id !== eventId) {
+      throw new CatalogImportTransitionError(
+        'This external identity is already linked to a different event; moving links is not supported',
+      );
+    }
+    if (linked[0]) return;
+    const inserted = (await manager.query(
+      `INSERT INTO event_sources (id, event_id, source, external_id, url, metadata)
+       VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6::jsonb)
+       ON CONFLICT DO NOTHING
+       RETURNING event_id`,
+      [
+        randomUUID(),
+        eventId,
+        identity.source,
+        identity.externalId,
+        identity.url,
+        JSON.stringify({ importId, clientRowId }),
+      ],
+    )) as Array<{ event_id: string }>;
+    if (!inserted[0]) {
+      const relinked = (await manager.query(
+        `SELECT event_id FROM event_sources
+         WHERE source = $1 AND external_id = $2
+         LIMIT 1`,
+        [identity.source, identity.externalId],
+      )) as Array<{ event_id: string }>;
+      if (!relinked[0] || relinked[0].event_id !== eventId) {
+        throw new CatalogImportTransitionError(
+          'This external identity is already linked to a different event; moving links is not supported',
+        );
+      }
+    }
+  }
+
+  async discardRow(
+    importId: string,
+    clientRowId: string,
+    ownerId: string,
+    options: DiscardRowOptions,
+  ): Promise<CatalogImportRowSnapshot> {
+    return this.dataSource.transaction(async (manager) => {
+      const row = await this.lockRow(manager, importId, clientRowId, ownerId);
+      if (!DISCARDABLE_ROW_STATUSES.includes(row.status)) {
+        throw new CatalogImportTransitionError(
+          `Only open or reviewable rows can be discarded (current: ${row.status})`,
+        );
+      }
+      if (row.content_hash !== options.expectedContentHash) {
+        throw new CatalogImportTransitionError(
+          'Row content changed since the conflict was presented; reload and decide again',
+        );
+      }
+      const deltas = this.buildCounterDeltas(row.status, 'discarded');
+      const updated = (await manager.query(
+        `UPDATE catalog_import_rows
+         SET status = 'discarded',
+             reason_code = COALESCE($3, reason_code),
+             message = COALESCE($4, message),
+             authorized_by = $5,
+             authorized_at = clock_timestamp(),
+             authorization_note = $6,
+             updated_at = clock_timestamp()
+         WHERE id = $1 AND import_id = $2 AND status = $7
+         RETURNING *`,
+        [
+          row.id,
+          importId,
+          options.reasonCode ?? null,
+          options.message === undefined
+            ? null
+            : truncateText(options.message, 2000),
+          options.authorizedBy,
+          truncateText(options.authorizationNote, 2000),
+          row.status,
+        ],
+      )) as [Array<RowDbRow & { import_status: CatalogImportStatus }>, number];
+      const snapshot = firstUpdatedRecord(updated);
+      if (!snapshot) {
+        throw new CatalogImportTransitionError(
+          'Row changed concurrently while discarding',
+        );
+      }
+      await manager.query(
+        `UPDATE catalog_imports
+         SET ${deltas
+           .map(
+             (delta) => `${delta.column} = ${delta.column} + (${delta.value})`,
+           )
+           .join(', ')},
+             version = version + 1,
+             updated_at = clock_timestamp()
+         WHERE id = $1`,
+        [importId],
+      );
+      await manager.query(
+        `INSERT INTO catalog_import_actions (id, import_id, action, actor_id, note)
+         VALUES ($1, $2, 'discard', $3, $4)`,
+        [
+          randomUUID(),
+          importId,
+          options.authorizedBy,
+          options.auditNote ?? null,
+        ],
       );
       return toRowSnapshot({ ...snapshot, import_status: row.import_status });
     });
@@ -719,8 +1000,8 @@ export class CatalogImportsService {
          WHERE id = $1
          RETURNING *`,
         [importId, asyncJobId],
-      )) as ImportDbRow[];
-      const row = rows[0];
+      )) as [ImportDbRow[], number];
+      const row = firstUpdatedRecord(rows);
       if (!row) throw new Error('Catalog import link returned no row');
       return toImportSnapshot(row);
     });
@@ -741,8 +1022,8 @@ export class CatalogImportsService {
          WHERE id = $1 AND import_id = $2 AND status = $3
          RETURNING *`,
         [row.id, importId, row.status, asyncJobItemId],
-      )) as Array<RowDbRow & { import_status: CatalogImportStatus }>;
-      const snapshot = updated[0];
+      )) as [Array<RowDbRow & { import_status: CatalogImportStatus }>, number];
+      const snapshot = firstUpdatedRecord(updated);
       if (!snapshot) {
         throw new CatalogImportTransitionError(
           'Row changed concurrently while linking its execution unit',
@@ -762,8 +1043,8 @@ export class CatalogImportsService {
          WHERE id = $1
          RETURNING retry_count`,
         [importId],
-      )) as Array<{ retry_count: number }>;
-      const round = rows[0]?.retry_count;
+      )) as [Array<{ retry_count: number }>, number];
+      const round = firstUpdatedRecord(rows)?.retry_count;
       if (round === undefined) {
         throw new Error('Catalog import retry round update returned no row');
       }

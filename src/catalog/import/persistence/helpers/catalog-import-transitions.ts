@@ -8,7 +8,7 @@ export const CATALOG_IMPORT_TRANSITIONS: Record<
   draft: ['validating', 'cancelled'],
   validating: ['ready', 'failed', 'cancelled'],
   ready: ['queued', 'cancelled'],
-  queued: ['running', 'paused', 'cancelling', 'cancelled'],
+  queued: ['running', 'paused', 'cancelling', 'cancelled', 'failed'],
   running: [
     'paused',
     'cancelling',
@@ -28,7 +28,7 @@ export const CATALOG_IMPORT_ROW_TRANSITIONS: Record<
   CatalogImportRowStatus,
   CatalogImportRowStatus[]
 > = {
-  pending: ['processing', 'discarded'],
+  pending: ['processing', 'conflict', 'invalid', 'discarded'],
   processing: [
     'created',
     'unchanged',

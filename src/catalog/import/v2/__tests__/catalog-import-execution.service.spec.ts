@@ -227,6 +227,32 @@ describe('CatalogImportExecutionService synchronization', () => {
     expect(importsService.transitionImport).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses to run items of a cancelled import', async () => {
+    const { service, importsService } = createServices();
+    importsService.getImport.mockResolvedValue(
+      importSnapshot({ status: 'cancelled' }),
+    );
+
+    await expect(service.ensureRunning('import-1', 'owner-1')).rejects.toThrow(
+      'Import import-1 is not runnable (status: cancelled)',
+    );
+    expect(importsService.transitionImport).not.toHaveBeenCalled();
+  });
+
+  it.each([['failed'], ['succeeded'], ['draft'], ['paused']] as Array<
+    [string]
+  >)('leaves %s imports to row-level guards', async (status: string) => {
+    const { service, importsService } = createServices();
+    importsService.getImport.mockResolvedValue(
+      importSnapshot({ status: status as never }),
+    );
+
+    await expect(
+      service.ensureRunning('import-1', 'owner-1'),
+    ).resolves.toBeUndefined();
+    expect(importsService.transitionImport).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{ created: 2, unchanged: 0, updated: 0, failed: 0 }, 'succeeded'],
     [
@@ -239,7 +265,12 @@ describe('CatalogImportExecutionService synchronization', () => {
     importsService.getImport.mockResolvedValue(
       importSnapshot({
         status: 'running',
-        progress: { pending: 0, processing: 0, ...outcomes },
+        progress: {
+          ...importSnapshot().progress,
+          pending: 0,
+          processing: 0,
+          ...outcomes,
+        },
       }),
     );
     importsService.transitionImport.mockResolvedValue({});

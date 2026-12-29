@@ -96,7 +96,9 @@ describe('AsyncJobsService.registerJob', () => {
     const itemCalls = query.mock.calls.slice(1);
     expect(itemCalls).toHaveLength(3);
     for (const call of itemCalls) {
-      expect(call?.[0]).toContain('ON CONFLICT (idempotency_key) DO NOTHING');
+      expect(call?.[0]).toContain(
+        'ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING',
+      );
     }
     expect(itemCalls[0]?.[1]).toHaveLength(500 * 6);
     expect(itemCalls[2]?.[1]).toHaveLength(200 * 6);
@@ -116,7 +118,7 @@ describe('AsyncJobsService.registerJob', () => {
 
     expect(result).toEqual({ jobId: 'job-9', replayed: true });
     expect(query.mock.calls[0]?.[0]).toContain(
-      'ON CONFLICT (idempotency_key) DO NOTHING',
+      'ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING',
     );
     expect(query).toHaveBeenCalledTimes(2);
   });
@@ -161,8 +163,8 @@ describe('AsyncJobsService claim and ownership', () => {
 
   it('reports heartbeat and completion as ownership booleans', async () => {
     const query = jest.fn();
-    query.mockResolvedValueOnce([{ id: 'job-1' }]);
-    query.mockResolvedValueOnce([]);
+    query.mockResolvedValueOnce([[{ id: 'job-1' }], 1]);
+    query.mockResolvedValueOnce([[], 0]);
     const service = createService(query);
     const lockedUntil = new Date();
 
@@ -272,7 +274,7 @@ describe('AsyncJobsService.countItemsByStatus', () => {
 
 describe('AsyncJobsService pause/resume/cancel', () => {
   it('pauses queued or leased jobs and clears their lease', async () => {
-    const query = jest.fn().mockResolvedValue([{ id: 'job-1' }]);
+    const query = jest.fn().mockResolvedValue([[{ id: 'job-1' }], 1]);
     const service = createService(query);
 
     await expect(service.pauseJob('job-1')).resolves.toBe(true);
@@ -283,14 +285,14 @@ describe('AsyncJobsService pause/resume/cancel', () => {
   });
 
   it('reports jobs that cannot be paused', async () => {
-    const query = jest.fn().mockResolvedValue([]);
+    const query = jest.fn().mockResolvedValue([[], 0]);
     const service = createService(query);
 
     await expect(service.pauseJob('job-1')).resolves.toBe(false);
   });
 
   it('resumes paused jobs back to queued', async () => {
-    const query = jest.fn().mockResolvedValue([{ id: 'job-1' }]);
+    const query = jest.fn().mockResolvedValue([[{ id: 'job-1' }], 1]);
     const service = createService(query);
 
     await expect(service.resumeJob('job-1')).resolves.toBe(true);
@@ -301,7 +303,7 @@ describe('AsyncJobsService pause/resume/cancel', () => {
   });
 
   it('cancels active jobs with a terminal state', async () => {
-    const query = jest.fn().mockResolvedValue([{ id: 'job-1' }]);
+    const query = jest.fn().mockResolvedValue([[{ id: 'job-1' }], 1]);
     const service = createService(query);
 
     await expect(
