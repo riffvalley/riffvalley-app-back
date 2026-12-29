@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import { CreateAsyncJobs1798200000000 } from '../../../../migrations/1798200000000-CreateAsyncJobs';
 import { CreateCatalogImports1798300000000 } from '../../../../migrations/1798300000000-CreateCatalogImports';
+import { CatalogImportAdvancedManagement1798600000000 } from '../../../../migrations/1798600000000-CatalogImportAdvancedManagement';
 import {
   CatalogImportNotFoundError,
   CatalogImportsService,
@@ -44,7 +46,9 @@ integrationSuite('Catalog imports PostgreSQL integration', () => {
       await runner.query(
         `INSERT INTO "users" ("id") VALUES ('${ownerId}'), ('${foreignOwnerId}')`,
       );
+      await new CreateAsyncJobs1798200000000().up(runner);
       await new CreateCatalogImports1798300000000().up(runner);
+      await new CatalogImportAdvancedManagement1798600000000().up(runner);
       await runner.commitTransaction();
     } catch (error) {
       await runner.rollbackTransaction();
@@ -151,13 +155,23 @@ integrationSuite('Catalog imports PostgreSQL integration', () => {
     });
 
     await service.transitionRow(created.id, clientRowId, ownerId, 'processing');
+    await service.transitionRow(created.id, clientRowId, ownerId, 'created', {
+      eventId,
+    });
+    snapshot = await service.getImport(created.id, ownerId);
+    expect(snapshot.progress).toMatchObject({ created: 1, processed: 1 });
+
     await service.applyAuthorizedUpdate(created.id, clientRowId, ownerId, {
       eventId,
       authorizedBy: ownerId,
       authorizationNote: 'Venue corrected by editor',
     });
     snapshot = await service.getImport(created.id, ownerId);
-    expect(snapshot.progress).toMatchObject({ updated: 1, processed: 1 });
+    expect(snapshot.progress).toMatchObject({
+      created: 0,
+      updated: 1,
+      processed: 1,
+    });
 
     const row = await service.getRow(created.id, clientRowId, ownerId);
     expect(row).toMatchObject({
@@ -165,6 +179,9 @@ integrationSuite('Catalog imports PostgreSQL integration', () => {
       eventId,
       authorizedBy: ownerId,
     });
+
+    const reconciled = await service.reconcileCounters(created.id, ownerId);
+    expect(reconciled.fixed).toBe(false);
   });
 
   it('prevents duplicate execution units and isolates owners', async () => {

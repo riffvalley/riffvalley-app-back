@@ -104,6 +104,7 @@ integrationSuite('Catalog import management PostgreSQL', () => {
     dataSource = new DataSource({
       ...connectionOptions,
       schema: schemaName,
+      entities: ['src/**/*.entity.ts'],
       extra: { max: 8, options: `-c search_path=${schemaName},public` },
     });
     await dataSource.initialize();
@@ -111,6 +112,7 @@ integrationSuite('Catalog import management PostgreSQL', () => {
     await runner.connect();
     await runner.startTransaction();
     try {
+      await runner.query(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`);
       await runner.query(`CREATE TABLE users (id uuid PRIMARY KEY)`);
       await runner.query(
         `CREATE TABLE venues (id uuid PRIMARY KEY, locality_id uuid)`,
@@ -118,7 +120,7 @@ integrationSuite('Catalog import management PostgreSQL', () => {
       await runner.query(`CREATE TABLE artists (id uuid PRIMARY KEY)`);
       await runner.query(
         `CREATE TABLE events (
-           id uuid PRIMARY KEY,
+           id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
            type text NOT NULL,
            name varchar(240),
            start_date date NOT NULL,
@@ -133,7 +135,7 @@ integrationSuite('Catalog import management PostgreSQL', () => {
       );
       await runner.query(
         `CREATE TABLE event_artists (
-           id uuid PRIMARY KEY,
+           id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
            event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
            artist_id uuid REFERENCES artists(id) ON DELETE SET NULL,
            tour_id uuid,
@@ -298,6 +300,7 @@ integrationSuite('Catalog import management PostgreSQL', () => {
       new ImportRowReceiptsService(dataSource),
       executionService,
     );
+    const before = await countEvents();
     await handler.handleItem({
       jobId: started.jobId,
       kind: 'catalog-import',
@@ -309,7 +312,6 @@ integrationSuite('Catalog import management PostgreSQL', () => {
       workerId: 'worker-a',
     });
 
-    const before = await countEvents();
     const cancelled = await executionService.cancelExecution(
       created.id,
       ownerId,
@@ -345,7 +347,8 @@ integrationSuite('Catalog import management PostgreSQL', () => {
     await worker.processBatch();
 
     const failed = await importsService.getRow(created.id, rowId, ownerId);
-    expect(failed.status).toBe('conflict');
+    expect(failed.status).toBe('invalid');
+    expect(failed.reasonCode).toBe('VENUE_UNKNOWN');
     await dataSource.query(
       `INSERT INTO venues (id, locality_id) VALUES ('${venueId}', '${randomUUID()}')`,
     );
@@ -411,7 +414,7 @@ integrationSuite('Catalog import management PostgreSQL', () => {
         authorizedBy: ownerId,
       },
     );
-    expect(resolved.status).toBe('unchanged');
+    expect(resolved.status).toBe('updated');
 
     const toDiscard = await importsService.getRow(
       created.id,
@@ -432,9 +435,13 @@ integrationSuite('Catalog import management PostgreSQL', () => {
     const filtered = await importsService.listRows(created.id, ownerId, {
       reasonCode: 'VENUE_DATE_CONFLICT',
     });
-    expect(filtered.map((row) => row.clientRowId)).toEqual(
-      expect.arrayContaining([resolveRowId, discardRowId]),
+    expect(filtered.map((row) => row.clientRowId)).toEqual([resolveRowId]);
+    const discardedRow = await importsService.getRow(
+      created.id,
+      discardRowId,
+      ownerId,
     );
+    expect(discardedRow.reasonCode).toBe('DISCARDED_BY_OPERATOR');
     const actions = await managementService.listActions(created.id, ownerId);
     expect(actions.map((action) => action.action)).toEqual(
       expect.arrayContaining(['resolve', 'discard']),

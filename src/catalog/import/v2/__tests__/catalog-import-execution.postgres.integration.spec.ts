@@ -8,6 +8,7 @@ import { AsyncJobsWorker } from 'src/async-jobs/workers/async-jobs.worker';
 import { CreateAsyncJobs1798200000000 } from '../../../../migrations/1798200000000-CreateAsyncJobs';
 import { CreateCatalogImports1798300000000 } from '../../../../migrations/1798300000000-CreateCatalogImports';
 import { CreateEventSources1798500000000 } from '../../../../migrations/1798500000000-CreateEventSources';
+import { CatalogImportAdvancedManagement1798600000000 } from '../../../../migrations/1798600000000-CatalogImportAdvancedManagement';
 import { CatalogImportsService } from '../../persistence/catalog-imports.service';
 import { ImportRowReceiptsService } from '../../receipts/import-row-receipts.service';
 import { ImportValidationService } from '../import-validation.service';
@@ -97,6 +98,7 @@ integrationSuite('Catalog import execution PostgreSQL', () => {
     dataSource = new DataSource({
       ...connectionOptions,
       schema: schemaName,
+      entities: ['src/**/*.entity.ts'],
       extra: { max: 8, options: `-c search_path=${schemaName},public` },
     });
     await dataSource.initialize();
@@ -104,6 +106,7 @@ integrationSuite('Catalog import execution PostgreSQL', () => {
     await runner.connect();
     await runner.startTransaction();
     try {
+      await runner.query(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`);
       await runner.query(`CREATE TABLE users (id uuid PRIMARY KEY)`);
       await runner.query(
         `CREATE TABLE venues (id uuid PRIMARY KEY, locality_id uuid)`,
@@ -111,7 +114,7 @@ integrationSuite('Catalog import execution PostgreSQL', () => {
       await runner.query(`CREATE TABLE artists (id uuid PRIMARY KEY)`);
       await runner.query(
         `CREATE TABLE events (
-           id uuid PRIMARY KEY,
+           id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
            type text NOT NULL,
            name varchar(240),
            start_date date NOT NULL,
@@ -126,7 +129,7 @@ integrationSuite('Catalog import execution PostgreSQL', () => {
       );
       await runner.query(
         `CREATE TABLE event_artists (
-           id uuid PRIMARY KEY,
+           id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
            event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
            artist_id uuid REFERENCES artists(id) ON DELETE SET NULL,
            tour_id uuid,
@@ -156,6 +159,7 @@ integrationSuite('Catalog import execution PostgreSQL', () => {
       await new CreateAsyncJobs1798200000000().up(runner);
       await new CreateCatalogImports1798300000000().up(runner);
       await new CreateEventSources1798500000000().up(runner);
+      await new CatalogImportAdvancedManagement1798600000000().up(runner);
       await runner.commitTransaction();
     } catch (error) {
       await runner.rollbackTransaction();
@@ -364,6 +368,9 @@ integrationSuite('Catalog import execution PostgreSQL', () => {
     if (!staleItem) throw new Error('Expected a stale item');
     await dataSource.query(
       `UPDATE async_job_items SET locked_until = clock_timestamp() - INTERVAL '1 second' WHERE id = '${staleItem.itemId}'`,
+    );
+    await dataSource.query(
+      `UPDATE async_jobs SET locked_until = clock_timestamp() - INTERVAL '1 second' WHERE id = '${started.jobId}'`,
     );
 
     const fresh = await jobsService.claimJobs(10, 60, 'worker-fresh');
@@ -650,6 +657,7 @@ integrationSuite('Catalog import execution PostgreSQL', () => {
       first_index: 0,
       last_index: 1049,
     });
+    await jobsService.cancelJob(started.jobId);
   });
 
   it('reconciles a stuck import whose job can no longer run', async () => {

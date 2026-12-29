@@ -2,7 +2,6 @@ import { CatalogImportManagementService } from '../management/catalog-import-man
 import { CatalogImportsService } from '../../persistence/catalog-imports.service';
 
 const HASH = 'a'.repeat(64);
-const OTHER_HASH = 'b'.repeat(64);
 
 function rowSnapshot(overrides: Record<string, unknown> = {}) {
   return {
@@ -40,6 +39,8 @@ function createManagement() {
     getImport: jest.fn(),
     getRow: jest.fn(),
     transitionRow: jest.fn(),
+    resolveConflictedRow: jest.fn(),
+    discardRow: jest.fn(),
   };
   const service = new CatalogImportManagementService(
     dataSource as never,
@@ -49,11 +50,13 @@ function createManagement() {
 }
 
 describe('CatalogImportManagementService.discardRow', () => {
-  it('discards a conflicted row with an audit note', async () => {
-    const { service, importsService, queries } = createManagement();
-    importsService.getRow.mockResolvedValue(rowSnapshot());
-    importsService.transitionRow.mockResolvedValue(
-      rowSnapshot({ status: 'discarded' }),
+  it('delegates to the atomic discard operation with audit mapping', async () => {
+    const { service, importsService } = createManagement();
+    importsService.discardRow.mockResolvedValue(
+      rowSnapshot({
+        status: 'discarded',
+        reasonCode: 'DISCARDED_BY_OPERATOR',
+      }),
     );
 
     const result = await service.discardRow('import-1', 'client-a', 'owner-1', {
@@ -62,67 +65,80 @@ describe('CatalogImportManagementService.discardRow', () => {
       authorizedBy: 'owner-1',
     });
 
-    expect(importsService.transitionRow).toHaveBeenCalledWith(
+    expect(importsService.discardRow).toHaveBeenCalledWith(
       'import-1',
       'client-a',
       'owner-1',
-      'discarded',
-      expect.objectContaining({
-        reasonCode: 'DISCARDED_BY_OPERATOR',
+      {
+        expectedContentHash: HASH,
         authorizedBy: 'owner-1',
-      }),
+        authorizationNote: 'Not our venue',
+        reasonCode: 'DISCARDED_BY_OPERATOR',
+        message: 'Not our venue',
+        auditNote: 'Not our venue',
+      },
     );
-    expect(
-      queries.some((entry) =>
-        entry.sql.includes('INSERT INTO catalog_import_actions'),
-      ),
-    ).toBe(true);
+    expect(importsService.transitionRow).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       clientRowId: 'client-a',
       status: 'discarded',
+      reasonCode: 'DISCARDED_BY_OPERATOR',
     });
   });
 
-  it('refuses to discard resolved rows', async () => {
+  it('defaults the operator note when none is provided', async () => {
     const { service, importsService } = createManagement();
-    importsService.getRow.mockResolvedValue(rowSnapshot({ status: 'created' }));
+    importsService.discardRow.mockResolvedValue(
+      rowSnapshot({
+        status: 'discarded',
+        reasonCode: 'DISCARDED_BY_OPERATOR',
+      }),
+    );
+
+    await service.discardRow('import-1', 'client-a', 'owner-1', {
+      expectedContentHash: HASH,
+      authorizedBy: 'owner-1',
+    });
+
+    expect(importsService.discardRow).toHaveBeenCalledWith(
+      'import-1',
+      'client-a',
+      'owner-1',
+      expect.objectContaining({
+        authorizationNote: 'Row discarded by operator',
+        message: 'Row discarded by operator',
+        auditNote: null,
+      }),
+    );
+  });
+
+  it('propagates persistence rejections without extra writes', async () => {
+    const { service, importsService, queries } = createManagement();
+    importsService.discardRow.mockRejectedValue(
+      new Error(
+        'Only open or reviewable rows can be discarded (current: created)',
+      ),
+    );
 
     await expect(
       service.discardRow('import-1', 'client-a', 'owner-1', {
         expectedContentHash: HASH,
         authorizedBy: 'owner-1',
       }),
-    ).rejects.toMatchObject({ name: 'CatalogImportTransitionError' });
-    expect(importsService.transitionRow).not.toHaveBeenCalled();
-  });
-
-  it('rejects decisions on stale content', async () => {
-    const { service, importsService } = createManagement();
-    importsService.getRow.mockResolvedValue(rowSnapshot());
-
-    await expect(
-      service.discardRow('import-1', 'client-a', 'owner-1', {
-        expectedContentHash: OTHER_HASH,
-        authorizedBy: 'owner-1',
-      }),
-    ).rejects.toThrow('changed since the conflict was presented');
+    ).rejects.toThrow('Only open or reviewable rows');
+    expect(
+      queries.some((entry) =>
+        entry.sql.includes('INSERT INTO catalog_import_actions'),
+      ),
+    ).toBe(false);
   });
 });
 
 describe('CatalogImportManagementService.resolveRow', () => {
-  it('associates a conflicted row with an existing event', async () => {
-    const { service, importsService, query } = createManagement();
-    importsService.getRow.mockResolvedValue(rowSnapshot());
-    query.mockImplementation(async (sql: string) => {
-      if (sql.includes('FROM events')) return [{ id: 'event-9' }];
-      if (sql.includes('FROM event_sources')) return [];
-      if (sql.includes('INSERT INTO event_sources')) {
-        return [{ event_id: 'event-9' }];
-      }
-      return [];
-    });
-    importsService.transitionRow.mockResolvedValue(
-      rowSnapshot({ status: 'unchanged' }),
+  it('delegates to the atomic conflict resolution ending in updated', async () => {
+    const { service, importsService } = createManagement();
+    importsService.resolveConflictedRow.mockResolvedValue(
+      rowSnapshot({ status: 'updated', eventId: 'event-9' }),
     );
 
     const result = await service.resolveRow('import-1', 'client-a', 'owner-1', {
@@ -132,42 +148,30 @@ describe('CatalogImportManagementService.resolveRow', () => {
       authorizedBy: 'owner-1',
     });
 
-    expect(importsService.transitionRow).toHaveBeenCalledWith(
+    expect(importsService.resolveConflictedRow).toHaveBeenCalledWith(
       'import-1',
       'client-a',
       'owner-1',
-      'unchanged',
-      expect.objectContaining({
+      {
+        expectedContentHash: HASH,
         eventId: 'event-9',
         authorizedBy: 'owner-1',
-      }),
+        authorizationNote: 'Confirmed same concert',
+        auditNote: null,
+      },
     );
+    expect(importsService.transitionRow).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       clientRowId: 'client-a',
-      status: 'unchanged',
+      status: 'updated',
       eventId: 'event-9',
     });
   });
 
-  it('attaches a new external identity when resolving', async () => {
-    const { service, importsService, query } = createManagement();
-    importsService.getRow.mockResolvedValue(
-      rowSnapshot({
-        provenance: { source: 'TicketMaster', url: null, externalId: 'tm-1' },
-      }),
-    );
-    const inserts: unknown[][] = [];
-    query.mockImplementation(async (sql: string, params: unknown[]) => {
-      if (sql.includes('FROM events')) return [{ id: 'event-9' }];
-      if (sql.includes('FROM event_sources')) return [];
-      if (sql.includes('INSERT INTO event_sources')) {
-        inserts.push(params ?? []);
-        return [{ event_id: 'event-9' }];
-      }
-      return [];
-    });
-    importsService.transitionRow.mockResolvedValue(
-      rowSnapshot({ status: 'unchanged' }),
+  it('forwards the operator note to the audit trail', async () => {
+    const { service, importsService } = createManagement();
+    importsService.resolveConflictedRow.mockResolvedValue(
+      rowSnapshot({ status: 'updated', eventId: 'event-9' }),
     );
 
     await service.resolveRow('import-1', 'client-a', 'owner-1', {
@@ -175,44 +179,23 @@ describe('CatalogImportManagementService.resolveRow', () => {
       eventId: 'event-9',
       authorizationNote: 'Confirmed same concert',
       authorizedBy: 'owner-1',
+      note: 'Operator remark',
     });
 
-    expect(inserts).toHaveLength(1);
-    expect(inserts[0]).toEqual(
-      expect.arrayContaining(['event-9', 'ticketmaster', 'tm-1']),
+    expect(importsService.resolveConflictedRow).toHaveBeenCalledWith(
+      'import-1',
+      'client-a',
+      'owner-1',
+      expect.objectContaining({ auditNote: 'Operator remark' }),
     );
   });
 
-  it('refuses to move an identity linked elsewhere', async () => {
-    const { service, importsService, query } = createManagement();
-    importsService.getRow.mockResolvedValue(
-      rowSnapshot({
-        provenance: { source: 'TicketMaster', url: null, externalId: 'tm-1' },
-      }),
+  it('propagates persistence rejections without extra writes', async () => {
+    const { service, importsService, queries } = createManagement();
+    importsService.resolveConflictedRow.mockRejectedValue(
+      new Error('Only conflicted rows can be resolved (current: failed)'),
     );
-    query.mockImplementation(async (sql: string) => {
-      if (sql.includes('FROM events')) return [{ id: 'event-9' }];
-      if (sql.includes('FROM event_sources')) {
-        return [{ event_id: 'event-other' }];
-      }
-      return [];
-    });
 
-    await expect(
-      service.resolveRow('import-1', 'client-a', 'owner-1', {
-        expectedContentHash: HASH,
-        eventId: 'event-9',
-        authorizationNote: 'Confirmed same concert',
-        authorizedBy: 'owner-1',
-      }),
-    ).rejects.toThrow('already linked to a different event');
-    expect(importsService.transitionRow).not.toHaveBeenCalled();
-  });
-
-  it('requires conflicts, matching content, notes and live events', async () => {
-    const { service, importsService } = createManagement();
-
-    importsService.getRow.mockResolvedValue(rowSnapshot({ status: 'failed' }));
     await expect(
       service.resolveRow('import-1', 'client-a', 'owner-1', {
         expectedContentHash: HASH,
@@ -221,35 +204,11 @@ describe('CatalogImportManagementService.resolveRow', () => {
         authorizedBy: 'owner-1',
       }),
     ).rejects.toThrow('Only conflicted rows');
-
-    importsService.getRow.mockResolvedValue(rowSnapshot());
-    await expect(
-      service.resolveRow('import-1', 'client-a', 'owner-1', {
-        expectedContentHash: OTHER_HASH,
-        eventId: 'event-9',
-        authorizationNote: 'note',
-        authorizedBy: 'owner-1',
-      }),
-    ).rejects.toThrow('changed since the conflict was presented');
-
-    await expect(
-      service.resolveRow('import-1', 'client-a', 'owner-1', {
-        expectedContentHash: HASH,
-        eventId: 'event-9',
-        authorizationNote: '   ',
-        authorizedBy: 'owner-1',
-      }),
-    ).rejects.toThrow('authorization note');
-
-    importsService.getRow.mockResolvedValue(rowSnapshot());
-    await expect(
-      service.resolveRow('import-1', 'client-a', 'owner-1', {
-        expectedContentHash: HASH,
-        eventId: 'event-missing',
-        authorizationNote: 'note',
-        authorizedBy: 'owner-1',
-      }),
-    ).rejects.toThrow('no longer exists');
+    expect(
+      queries.some((entry) =>
+        entry.sql.includes('INSERT INTO catalog_import_actions'),
+      ),
+    ).toBe(false);
   });
 });
 

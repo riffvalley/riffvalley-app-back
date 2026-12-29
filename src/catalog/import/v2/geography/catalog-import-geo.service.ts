@@ -190,6 +190,28 @@ export class CatalogImportGeoService {
     };
   }
 
+  async finalizeGeoRunIfQuiet(runId: string): Promise<void> {
+    const runs = (await this.dataSource.query(
+      `SELECT id, async_job_id, keys, finished_at
+       FROM catalog_import_geo_runs
+       WHERE id = $1`,
+      [runId],
+    )) as GeoRunRow[];
+    const run = runs[0];
+    if (!run || run.finished_at || run.keys.length === 0) return;
+    const missing = (await this.dataSource.query(
+      `SELECT COUNT(*)::integer AS total
+       FROM unnest($1::text[]) AS pending(key)
+       LEFT JOIN geo_lookup_cache AS cache
+         ON cache.key = pending.key
+         AND cache.status IN ('resolved', 'needs_review', 'not_found')
+       WHERE cache.key IS NULL`,
+      [run.keys],
+    )) as Array<{ total: number }>;
+    if ((missing[0]?.total ?? 1) > 0) return;
+    await this.finishRun(runId);
+  }
+
   async getGeoStatus(
     importId: string,
     ownerId: string,

@@ -108,6 +108,15 @@ export function sanitizeAsyncJobError(error: unknown): string {
 
 const ASYNC_JOB_INSERT_CHUNK_SIZE = 500;
 
+/**
+ * TypeORM raw queries resolve UPDATE/DELETE statements to a
+ * `[rows, affectedCount]` tuple and SELECT/INSERT ones to plain row arrays.
+ * Every `UPDATE ... RETURNING` read must go through this helper.
+ */
+function firstUpdatedRow<T>(result: [T[], number]): T | undefined {
+  return result[0]?.[0];
+}
+
 function chunkArray<T>(values: T[], size: number): T[][] {
   const chunks: T[][] = [];
   for (let start = 0; start < values.length; start += size) {
@@ -134,7 +143,7 @@ export class AsyncJobsService {
         const existing = (await manager.query(
           `INSERT INTO async_jobs (id, kind, priority, payload, idempotency_key, max_attempts)
            VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (idempotency_key) DO NOTHING
+           ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
            RETURNING id`,
           [
             randomUUID(),
@@ -247,8 +256,8 @@ export class AsyncJobsService {
          AND locked_until = $2 AND locked_by = $3
        RETURNING id`,
       [jobId, lockedUntil, workerId],
-    )) as IdRow[];
-    return rows.length > 0;
+    )) as [IdRow[], number];
+    return firstUpdatedRow(rows) !== undefined;
   }
 
   async completeJobAs(
@@ -269,8 +278,8 @@ export class AsyncJobsService {
          AND locked_until = $3 AND locked_by = $4
        RETURNING id`,
       [jobId, status, lockedUntil, workerId, lastError ?? null],
-    )) as IdRow[];
-    return rows.length > 0;
+    )) as [IdRow[], number];
+    return firstUpdatedRow(rows) !== undefined;
   }
 
   async pauseJob(jobId: string): Promise<boolean> {
@@ -283,8 +292,8 @@ export class AsyncJobsService {
        WHERE id = $1 AND status IN ('queued', 'leased')
        RETURNING id`,
       [jobId],
-    )) as IdRow[];
-    return rows.length > 0;
+    )) as [IdRow[], number];
+    return firstUpdatedRow(rows) !== undefined;
   }
 
   async resumeJob(jobId: string): Promise<boolean> {
@@ -296,8 +305,8 @@ export class AsyncJobsService {
        WHERE id = $1 AND status = 'paused'
        RETURNING id`,
       [jobId],
-    )) as IdRow[];
-    return rows.length > 0;
+    )) as [IdRow[], number];
+    return firstUpdatedRow(rows) !== undefined;
   }
 
   async cancelJob(jobId: string, lastError?: string): Promise<boolean> {
@@ -312,8 +321,8 @@ export class AsyncJobsService {
        WHERE id = $1 AND status IN ('queued', 'leased', 'paused')
        RETURNING id`,
       [jobId, lastError ?? null],
-    )) as IdRow[];
-    return rows.length > 0;
+    )) as [IdRow[], number];
+    return firstUpdatedRow(rows) !== undefined;
   }
 
   async claimItems(
@@ -408,8 +417,8 @@ export class AsyncJobsService {
          AND locked_until = $3 AND locked_by = $4
        RETURNING id`,
       [itemId, status, lockedUntil, workerId, lastError ?? null],
-    )) as IdRow[];
-    return rows.length > 0;
+    )) as [IdRow[], number];
+    return firstUpdatedRow(rows) !== undefined;
   }
 
   async retryItemOrFail(
@@ -778,8 +787,8 @@ export class AsyncJobsService {
        WHERE id = $1 AND status = 'leased' AND locked_by = $2
        RETURNING locked_until`,
       [jobId, workerId, leaseSeconds],
-    )) as Array<{ locked_until: Date }>;
-    return rows[0]?.locked_until ?? null;
+    )) as [Array<{ locked_until: Date }>, number];
+    return firstUpdatedRow(rows)?.locked_until ?? null;
   }
 
   private async insertItems(
@@ -816,7 +825,7 @@ export class AsyncJobsService {
       await manager.query(
         `INSERT INTO async_job_items (id, job_id, input_index, payload, idempotency_key, max_attempts)
          VALUES ${values.join(', ')}
-         ON CONFLICT (idempotency_key) DO NOTHING`,
+         ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
         params,
       );
     }

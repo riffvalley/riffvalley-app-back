@@ -185,9 +185,8 @@ describe('CatalogImportExecutionHandler', () => {
     );
     importsService.transitionRow.mockResolvedValue(rowSnapshot());
 
-    await expect(handler.handleItem(context())).rejects.toBeInstanceOf(
-      AsyncJobTerminalError,
-    );
+    await handler.handleItem(context());
+
     expect(importsService.transitionRow).toHaveBeenCalledWith(
       'import-1',
       'client-a',
@@ -212,9 +211,8 @@ describe('CatalogImportExecutionHandler', () => {
     );
     importsService.transitionRow.mockResolvedValue(rowSnapshot());
 
-    await expect(handler.handleItem(context())).rejects.toBeInstanceOf(
-      AsyncJobTerminalError,
-    );
+    await handler.handleItem(context());
+
     expect(importsService.transitionRow).toHaveBeenCalledWith(
       'import-1',
       'client-a',
@@ -246,9 +244,8 @@ describe('CatalogImportExecutionHandler', () => {
       }),
     );
 
-    await expect(handler.handleItem(context())).rejects.toBeInstanceOf(
-      AsyncJobTerminalError,
-    );
+    await handler.handleItem(context());
+
     expect(importsService.transitionRow).toHaveBeenCalledWith(
       'import-1',
       'client-a',
@@ -377,9 +374,7 @@ describe('CatalogImportExecutionHandler duplicate classification', () => {
       ) => ({ replayed: false, result: await callback(manager) }),
     );
 
-    await expect(handler.handleItem(context())).rejects.toBeInstanceOf(
-      AsyncJobTerminalError,
-    );
+    await handler.handleItem(context());
     return importsService.transitionRow.mock.calls;
   }
 
@@ -580,7 +575,7 @@ describe('CatalogImportExecutionHandler provenance', () => {
       manager,
     );
 
-    expect(outcome).toBeInstanceOf(AsyncJobTerminalError);
+    expect(outcome).toBe('ok');
     expect(manager.save).not.toHaveBeenCalled();
     const [, , , to, options] = lastOutcomeCall(calls);
     expect(to).toBe('conflict');
@@ -618,7 +613,7 @@ describe('CatalogImportExecutionHandler provenance', () => {
       manager,
     );
 
-    expect(outcome).toBeInstanceOf(AsyncJobTerminalError);
+    expect(outcome).toBe('ok');
     expect(
       manager.queries.some((entry) =>
         entry.sql.includes('INSERT INTO event_sources'),
@@ -648,7 +643,7 @@ describe('CatalogImportExecutionHandler provenance', () => {
       manager,
     );
 
-    expect(outcome).toBeInstanceOf(AsyncJobTerminalError);
+    expect(outcome).toBe('ok');
     const [, , , to, options] = lastOutcomeCall(calls);
     expect(to).toBe('conflict');
     expect(options).toMatchObject({
@@ -664,7 +659,7 @@ describe('CatalogImportExecutionHandler provenance', () => {
       manager,
     );
 
-    expect(outcome).toBeInstanceOf(AsyncJobTerminalError);
+    expect(outcome).toBe('ok');
     const [, , , to, options] = lastOutcomeCall(calls);
     expect(to).toBe('invalid');
     expect(options).toMatchObject({ reasonCode: 'PROVENANCE_INVALID' });

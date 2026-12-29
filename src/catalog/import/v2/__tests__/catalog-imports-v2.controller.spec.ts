@@ -369,7 +369,7 @@ describe('management endpoints', () => {
     });
     managementService.resolveRow.mockResolvedValue({
       clientRowId: 'a',
-      status: 'unchanged',
+      status: 'updated',
       eventId: 'event-9',
     });
 
@@ -395,7 +395,7 @@ describe('management endpoints', () => {
         user,
       ),
     ).resolves.toEqual({
-      data: expect.objectContaining({ status: 'unchanged' }),
+      data: expect.objectContaining({ status: 'updated' }),
     });
   });
 
@@ -424,5 +424,27 @@ describe('management endpoints', () => {
     await expect(controller.pause('import-1', user)).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+
+  it('maps resolve guard failures to 409', async () => {
+    const { controller, managementService } = createController();
+    managementService.resolveRow.mockRejectedValue(
+      new PersistenceTransitionError(
+        'Row content changed since the conflict was presented',
+      ),
+    );
+
+    await expect(
+      controller.resolveRow(
+        'import-1',
+        'a',
+        {
+          expectedContentHash: 'h',
+          eventId: 'event-9',
+          authorizationNote: 'ok',
+        },
+        user,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });

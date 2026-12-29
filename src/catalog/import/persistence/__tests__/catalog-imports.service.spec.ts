@@ -186,7 +186,7 @@ describe('CatalogImportsService.editRow', () => {
       raw: { title: 'B' },
       content_hash: hashImportPayload({ title: 'B' }, null),
     });
-    query.mockResolvedValueOnce([edited]);
+    query.mockResolvedValueOnce([[edited], 1]);
     query.mockResolvedValueOnce([]);
     const service = createService(query);
 
@@ -248,7 +248,7 @@ describe('CatalogImportsService.linkExecution', () => {
     query.mockResolvedValueOnce([
       importRow({ status: 'ready', async_job_id: 'job-1' }),
     ]);
-    query.mockResolvedValueOnce([importRow({ status: 'ready' })]);
+    query.mockResolvedValueOnce([[importRow({ status: 'ready' })], 1]);
     const service = createService(query);
 
     const snapshot = await service.linkExecution(
@@ -325,6 +325,51 @@ describe('CatalogImportsService transitions', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it('unwraps TypeORM update tuples on row transitions', async () => {
+    const query = jest.fn();
+    query.mockResolvedValueOnce([
+      pendingRow({ status: 'processing', import_status: 'running' }),
+    ]);
+    query.mockResolvedValueOnce([
+      [
+        pendingRow({
+          status: 'created',
+          event_id: 'event-1',
+          import_status: 'running',
+        }),
+      ],
+      1,
+    ]);
+    query.mockResolvedValueOnce([]);
+    const service = createService(query);
+
+    const snapshot = await service.transitionRow(
+      'import-1',
+      'client-a',
+      'owner-1',
+      'created',
+      { eventId: 'event-1' },
+    );
+
+    expect(snapshot.status).toBe('created');
+    expect(snapshot.eventId).toBe('event-1');
+  });
+
+  it('unwraps TypeORM update tuples on import transitions', async () => {
+    const query = jest.fn();
+    query.mockResolvedValueOnce([importRow({ status: 'draft' })]);
+    query.mockResolvedValueOnce([[importRow({ status: 'validating' })], 1]);
+    const service = createService(query);
+
+    const snapshot = await service.transitionImport(
+      'import-1',
+      'owner-1',
+      'validating',
+    );
+
+    expect(snapshot.status).toBe('validating');
+  });
+
   it('requires an authorization note for explicit updates', async () => {
     const query = jest.fn();
     const service = createService(query);
@@ -380,7 +425,7 @@ describe('CatalogImportsService advanced management', () => {
         return [importDbRow({ status: 'failed' })];
       }
       if (sql.includes('retry_count = retry_count + 1')) {
-        return [{ retry_count: 3 }];
+        return [[{ retry_count: 3 }], 1];
       }
       return [];
     });
@@ -396,7 +441,7 @@ describe('CatalogImportsService advanced management', () => {
       if (sql.includes('FOR UPDATE')) {
         return [importDbRow({ status: 'queued', async_job_id: 'job-old' })];
       }
-      return [importDbRow({ status: 'queued', async_job_id: 'job-new' })];
+      return [[importDbRow({ status: 'queued', async_job_id: 'job-new' })], 1];
     });
     const service = createService(query);
 

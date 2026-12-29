@@ -66,6 +66,7 @@ integrationSuite('Catalog import load PostgreSQL', () => {
   let fetchSpy: jest.SpyInstance;
 
   let venueIds: string[] = [];
+  let geoRegionId = '';
 
   function workers(count: number, geo: boolean): AsyncJobsWorker[] {
     return Array.from({ length: count }, () => {
@@ -126,7 +127,7 @@ integrationSuite('Catalog import load PostgreSQL', () => {
       [];
     for (let index = 0; index < size; index += 1) {
       rows.push({
-        clientRowId: `${scenarioTag}-${index}`,
+        clientRowId: randomUUID(),
         raw: {
           type: 'concert',
           lineup: [{ name: 'Load Band' }],
@@ -237,6 +238,7 @@ integrationSuite('Catalog import load PostgreSQL', () => {
     dataSource = new DataSource({
       ...connectionOptions,
       schema: schemaName,
+      entities: ['src/**/*.entity.ts'],
       extra: { max: 8, options: `-c search_path=${schemaName},public` },
     });
     await dataSource.initialize();
@@ -244,6 +246,7 @@ integrationSuite('Catalog import load PostgreSQL', () => {
     await runner.connect();
     await runner.startTransaction();
     try {
+      await runner.query(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`);
       await runner.query(`CREATE TABLE users (id uuid PRIMARY KEY)`);
       await runner.query(
         `CREATE TABLE country (id uuid PRIMARY KEY, name varchar(255) NOT NULL, "isoCode" varchar(50))`,
@@ -254,7 +257,9 @@ integrationSuite('Catalog import load PostgreSQL', () => {
            name varchar(150) NOT NULL,
            name_normalized varchar(180) NOT NULL DEFAULT '',
            code varchar(32),
-           country_id uuid NOT NULL
+           country_id uuid NOT NULL,
+           created_at timestamptz NOT NULL DEFAULT now(),
+           updated_at timestamptz NOT NULL DEFAULT now()
          )`,
       );
       await runner.query(
@@ -288,7 +293,7 @@ integrationSuite('Catalog import load PostgreSQL', () => {
       await runner.query(`CREATE TABLE artists (id uuid PRIMARY KEY)`);
       await runner.query(
         `CREATE TABLE events (
-           id uuid PRIMARY KEY,
+           id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
            type text NOT NULL,
            name varchar(240),
            start_date date NOT NULL,
@@ -303,7 +308,7 @@ integrationSuite('Catalog import load PostgreSQL', () => {
       );
       await runner.query(
         `CREATE TABLE event_artists (
-           id uuid PRIMARY KEY,
+           id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
            event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
            artist_id uuid REFERENCES artists(id) ON DELETE SET NULL,
            tour_id uuid,
@@ -346,6 +351,7 @@ integrationSuite('Catalog import load PostgreSQL', () => {
 
     const countryId = randomUUID();
     const regionId = randomUUID();
+    geoRegionId = regionId;
     await dataSource.query(
       `INSERT INTO country (id, name) VALUES ('${countryId}', 'Spain')`,
     );
@@ -407,6 +413,7 @@ integrationSuite('Catalog import load PostgreSQL', () => {
       new AsyncJobHandlerRegistry(),
       dataSource,
       new NominatimGeocoderService(dataSource, new ConfigService({})),
+      geoService,
     );
     fetchSpy = jest.spyOn(globalThis, 'fetch');
   });
@@ -439,7 +446,8 @@ integrationSuite('Catalog import load PostgreSQL', () => {
     const rowsPerKey = 10;
     fetchSpy.mockImplementation(async (url: URL) => {
       const queryText = new URL(url).searchParams.get('q') ?? 'place';
-      const slug = queryText.split(',')[0]?.trim() || 'place';
+      const parts = queryText.split(',').map((part) => part.trim());
+      const slug = parts[0] || 'place';
       return {
         ok: true,
         json: async () => [
@@ -449,7 +457,11 @@ integrationSuite('Catalog import load PostgreSQL', () => {
             lon: '-2.100',
             osm_type: 'relation',
             osm_id: 9000,
-            address: { city: slug },
+            address: {
+              city: slug,
+              county: parts[1] || slug,
+              country: 'Spain',
+            },
             namedetails: { name: slug },
           },
         ],
@@ -465,8 +477,12 @@ integrationSuite('Catalog import load PostgreSQL', () => {
     for (let key = 0; key < keyCount; key += 1) {
       for (let copy = 0; copy < rowsPerKey; copy += 1) {
         rows.push({
-          clientRowId: `geo-${key}-${copy}`,
-          raw: { city: `GeoCity${key}`, province: `GeoProv${key}` },
+          clientRowId: randomUUID(),
+          raw: {
+            city: `GeoCity${key}`,
+            province: `GeoProv${key}`,
+            administrativeRegionId: geoRegionId,
+          },
         });
       }
     }

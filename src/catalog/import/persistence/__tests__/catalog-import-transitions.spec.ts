@@ -69,6 +69,8 @@ describe('catalog import transitions', () => {
   it('moves rows through processing exactly once', () => {
     expect(CATALOG_IMPORT_ROW_TRANSITIONS['pending']).toEqual([
       'processing',
+      'conflict',
+      'invalid',
       'discarded',
     ]);
     for (const outcome of [
@@ -108,6 +110,24 @@ describe('catalog import transitions', () => {
     );
     expect(() => assertExplicitRowUpdateAllowed('processing')).toThrow(
       'not allowed',
+    );
+  });
+
+  it('lets validation judge pending rows without a worker round trip', () => {
+    expect(isCatalogImportRowTransitionAllowed('pending', 'invalid')).toBe(
+      true,
+    );
+    expect(isCatalogImportRowTransitionAllowed('pending', 'conflict')).toBe(
+      true,
+    );
+    expect(isCatalogImportRowTransitionAllowed('pending', 'created')).toBe(
+      false,
+    );
+    expect(isCatalogImportRowTransitionAllowed('pending', 'unchanged')).toBe(
+      false,
+    );
+    expect(isCatalogImportRowTransitionAllowed('pending', 'updated')).toBe(
+      false,
     );
   });
 

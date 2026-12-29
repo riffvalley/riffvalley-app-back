@@ -71,17 +71,20 @@ function createHandler(
     }),
   };
   const geocoder = { geocode: jest.fn().mockResolvedValue(options.geocode) };
+  const geoService = { finalizeGeoRunIfQuiet: jest.fn() };
   const registry = new AsyncJobHandlerRegistry();
   const handler = new CatalogImportGeoHandler(
     registry,
     dataSource as never,
     geocoder as never,
+    geoService as never,
   );
   return {
     handler,
     query,
     queries,
     geocoder,
+    geoService,
     findOne,
     regionFindOne,
     registry,
@@ -105,6 +108,28 @@ describe('CatalogImportGeoHandler', () => {
     await expect(handler.handleItem(context({}))).rejects.toThrow(
       'missing its lookup key',
     );
+  });
+
+  it('finalizes the geo run after handling an item', async () => {
+    const { handler, geoService } = createHandler({
+      cache: {
+        key: 'locality:loc-1',
+        status: 'resolved',
+        attempts: 1,
+        last_attempt_at: new Date(),
+        next_retry_at: null,
+      },
+    });
+
+    await handler.handleItem(
+      context({
+        geoKey: 'locality:loc-1',
+        localityId: 'loc-1',
+        runId: 'run-1',
+      }),
+    );
+
+    expect(geoService.finalizeGeoRunIfQuiet).toHaveBeenCalledWith('run-1');
   });
 
   it('skips fresh cache entries without calling the provider', async () => {
@@ -323,6 +348,7 @@ describe('CatalogImportGeoHandler', () => {
       new AsyncJobHandlerRegistry(),
       dataSource as never,
       geocoder as never,
+      { finalizeGeoRunIfQuiet: jest.fn() } as never,
     );
 
     await handler.handleItem(

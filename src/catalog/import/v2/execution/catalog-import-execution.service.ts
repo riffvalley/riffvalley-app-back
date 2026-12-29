@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { AsyncJobTerminalError } from 'src/async-jobs/handlers/async-job-handler';
 import { AsyncJobsService } from 'src/async-jobs/async-jobs.service';
 import {
   CatalogImportsService,
@@ -343,6 +344,11 @@ export class CatalogImportExecutionService {
 
   async ensureRunning(importId: string, ownerId: string): Promise<void> {
     const current = await this.importsService.getImport(importId, ownerId);
+    if (current.status === 'cancelled') {
+      throw new AsyncJobTerminalError(
+        `Import ${importId} is not runnable (status: ${current.status})`,
+      );
+    }
     if (current.status !== 'queued') return;
     try {
       await this.importsService.transitionImport(importId, ownerId, 'running');
@@ -372,7 +378,7 @@ export class CatalogImportExecutionService {
     }
     const { progress } = current;
     const successful = progress.created + progress.unchanged + progress.updated;
-    const failed = progress.failed;
+    const failed = progress.failed + progress.conflict + progress.invalid;
     const discarded = progress.discarded ?? 0;
     const next =
       failed === 0 && discarded === 0
@@ -563,6 +569,9 @@ export class CatalogImportExecutionService {
         idempotencyKey: `catalog-import:${importId}:${row.clientRowId}:retry:${round}`,
       })),
     });
+    if (current.status !== 'queued') {
+      await this.importsService.transitionImport(importId, ownerId, 'queued');
+    }
     await this.importsService.linkExecution(
       importId,
       ownerId,
@@ -571,9 +580,6 @@ export class CatalogImportExecutionService {
         allowRelink: true,
       },
     );
-    if (current.status !== 'queued') {
-      await this.importsService.transitionImport(importId, ownerId, 'queued');
-    }
     await this.linkRowItems(importId, ownerId, registered.jobId);
     this.logger.log(
       `catalog_import_retry importId=${importId} round=${round} retried=${retried.length} skipped=${skipped.length} jobId=${registered.jobId}`,
