@@ -17,6 +17,7 @@ import { DiscModule } from './catalog/discs/discs.module';
 import { GenresModule } from './catalog/genres/genres.module';
 import { CatalogImportModule } from './catalog/import/catalog-import.module';
 import { CatalogImportV2Module } from './catalog/import/v2/catalog-import-v2.module';
+import { ImportsModule } from './imports/imports.module';
 import { LastfmModule } from './catalog/lastfm/lastfm.module';
 import { CommonModule } from './catalog/overview/common.module';
 
@@ -83,6 +84,7 @@ import { AsyncJobsModule } from './async-jobs/async-jobs.module';
     GenresModule,
     CatalogImportModule,
     CatalogImportV2Module,
+    ImportsModule,
     LastfmModule,
     CommonModule,
 
