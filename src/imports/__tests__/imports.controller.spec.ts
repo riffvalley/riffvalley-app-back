@@ -11,6 +11,7 @@ import { CatalogImportModule } from '../../catalog/import/catalog-import.module'
 import { ImportRowReceiptsModule } from '../../catalog/import/receipts/import-row-receipts.module';
 import { ToursModule } from '../../catalog/tours/tours.module';
 import { VenuesModule } from '../../catalog/venues/venues.module';
+import { AuthorizationModule } from '../../identity/authorization/authorization.module';
 import { ImportsController } from '../imports.controller';
 import { ImportsModule } from '../imports.module';
 import { ImportsService } from '../imports.service';
@@ -68,6 +69,7 @@ describe('ImportsController inspect-batch route', () => {
       VenuesModule,
       CatalogImportModule,
       ImportRowReceiptsModule,
+      AuthorizationModule,
     ]);
     const providers = Reflect.getMetadata(
       'providers',
