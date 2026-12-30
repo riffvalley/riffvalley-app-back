@@ -50,6 +50,7 @@ function toRowPayload(row: ImportConcertRowDto): Record<string, unknown> {
     endDate: row.endDate ?? null,
     city: row.city,
     province: row.province ?? null,
+    region: row.region ?? null,
     localityId: row.localityId ?? null,
     administrativeRegionId: row.administrativeRegionId ?? null,
     venueId: row.venueId ?? null,

@@ -44,6 +44,7 @@ export type GeoTarget = {
   city: string | null;
   province: string | null;
   regionId: string | null;
+  region: string | null;
 };
 
 type GeoCacheEntry = {
@@ -160,6 +161,7 @@ export class CatalogImportGeoService {
           city: target.city,
           province: target.province,
           regionId: target.regionId,
+          region: target.region,
         },
         idempotencyKey: `catalog-import-geo:${runId}:${target.key}`,
         maxAttempts: 5,
@@ -324,6 +326,7 @@ export class CatalogImportGeoService {
               city: null,
               province: null,
               regionId: null,
+              region: null,
             });
           }
           continue;
@@ -336,7 +339,10 @@ export class CatalogImportGeoService {
         if (city) {
           const province = cleanText(raw['province']);
           const regionId = cleanText(raw['administrativeRegionId']);
-          const key = `place:${normalizeGeography(city)}:${normalizeGeography(province ?? '')}:${regionId ?? ''}`;
+          const region = cleanText(raw['region']);
+          const key =
+            `place:${normalizeGeography(city)}:${normalizeGeography(province ?? '')}:${regionId ?? ''}` +
+            (region ? `:${normalizeGeography(region)}` : '');
           if (!targets.has(key)) {
             targets.set(key, {
               key,
@@ -344,6 +350,7 @@ export class CatalogImportGeoService {
               city,
               province,
               regionId,
+              region,
             });
           }
           continue;
@@ -369,6 +376,7 @@ export class CatalogImportGeoService {
             city: null,
             province: null,
             regionId: null,
+            region: null,
           });
         }
       }

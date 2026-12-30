@@ -83,6 +83,17 @@ export class ImportConcertRowDto {
   @MaxLength(150)
   province?: string | null;
 
+  /**
+   * Textual region as written by the operator (provenance evidence, not a
+   * reference). It joins the content hash and disambiguates locality
+   * matches; it never creates catalog entities. See
+   * roadmap/events-import-v2.md.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  region?: string | null;
+
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsUUID()
   localityId?: string;
