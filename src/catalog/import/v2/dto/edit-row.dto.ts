@@ -53,6 +53,11 @@ export class EditCatalogImportRowDto {
   @MaxLength(150)
   province?: string | null;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  region?: string | null;
+
   @ValidateIf(
     (_object, value: unknown) => value !== undefined && value !== null,
   )

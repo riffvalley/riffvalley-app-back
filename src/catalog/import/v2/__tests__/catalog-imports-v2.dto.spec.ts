@@ -91,6 +91,38 @@ describe('ImportConcertRowDto', () => {
     });
     expect(await validate(dto)).toHaveLength(0);
   });
+
+  it('accepts an optional textual region and rejects oversized ones', async () => {
+    const withRegion = plainToInstance(ImportConcertRowDto, {
+      clientRowId: '11111111-1111-4111-8111-111111111111',
+      type: 'concert',
+      lineup: [{ name: 'Band' }],
+      startDate: '2026-06-01',
+      city: 'Bilbao',
+      region: 'Pais Vasco',
+    });
+    expect(await validate(withRegion)).toHaveLength(0);
+
+    const withoutRegion = plainToInstance(ImportConcertRowDto, {
+      clientRowId: '11111111-1111-4111-8111-111111111111',
+      type: 'concert',
+      lineup: [{ name: 'Band' }],
+      startDate: '2026-06-01',
+      city: 'Bilbao',
+    });
+    expect(await validate(withoutRegion)).toHaveLength(0);
+
+    const oversized = plainToInstance(ImportConcertRowDto, {
+      clientRowId: '11111111-1111-4111-8111-111111111111',
+      type: 'concert',
+      lineup: [{ name: 'Band' }],
+      startDate: '2026-06-01',
+      city: 'Bilbao',
+      region: 'x'.repeat(151),
+    });
+    const errors = await validate(oversized);
+    expect(errors.length).toBeGreaterThan(0);
+  });
 });
 
 describe('ListCatalogImportRowsDto', () => {

@@ -46,6 +46,7 @@ function createHandler(
     cache?: unknown;
     locality?: unknown;
     localities?: unknown[];
+    regions?: unknown[];
     region?: unknown;
     geocode?: unknown;
   } = {},
@@ -57,6 +58,9 @@ function createHandler(
       return options.cache === undefined ? [] : [options.cache];
     }
     if (sql.includes('FROM localities')) return options.localities ?? [];
+    if (sql.includes('FROM administrative_regions')) {
+      return options.regions ?? [];
+    }
     return [];
   });
   const findOne = jest.fn(async () => options.locality ?? null);
@@ -328,6 +332,156 @@ describe('CatalogImportGeoHandler', () => {
     );
 
     expect(geocoder.geocode).not.toHaveBeenCalled();
+  });
+
+  it('disambiguates same-name localities with the textual region', async () => {
+    const match = (id: string, regionName: string) => ({
+      id,
+      name: 'Villanueva',
+      name_normalized: 'villanueva',
+      province: null,
+      province_normalized: '',
+      administrative_region_id: `region-${id}`,
+      latitude: null,
+      longitude: null,
+      osm_type: null,
+      osm_id: null,
+      region_name: regionName,
+      country_name: 'Espana',
+    });
+    const { handler, geocoder, query } = createHandler({
+      localities: [match('a', 'Pais Vasco'), match('b', 'Cataluna')],
+      geocode: {
+        status: 'geocoded',
+        latitude: 43.26,
+        longitude: -2.93,
+        osmType: 'node',
+        osmId: '7',
+        aliases: [],
+      },
+    });
+
+    await handler.handleItem(
+      context({
+        geoKey: 'place:villanueva:::pais vasco',
+        city: 'Villanueva',
+        region: 'Pais Vasco',
+      }),
+    );
+
+    expect(geocoder.geocode).toHaveBeenCalledTimes(1);
+    const upserts = upsertCalls(query);
+    expect(upserts[0]?.[1]).toEqual(
+      expect.arrayContaining([
+        'place:villanueva:::pais vasco',
+        'a',
+        'resolved',
+      ]),
+    );
+  });
+
+  it('keeps persistent ambiguity for review instead of guessing', async () => {
+    const match = (id: string) => ({
+      id,
+      name: 'Villanueva',
+      name_normalized: 'villanueva',
+      province: null,
+      province_normalized: '',
+      administrative_region_id: `region-${id}`,
+      latitude: null,
+      longitude: null,
+      osm_type: null,
+      osm_id: null,
+      region_name: 'Pais Vasco',
+      country_name: 'Espana',
+    });
+    const { handler, geocoder, query } = createHandler({
+      localities: [match('a'), match('b')],
+    });
+
+    await handler.handleItem(
+      context({
+        geoKey: 'place:villanueva:::pais vasco',
+        city: 'Villanueva',
+        region: 'Pais Vasco',
+      }),
+    );
+
+    expect(geocoder.geocode).not.toHaveBeenCalled();
+    const upserts = upsertCalls(query);
+    expect(upserts[0]?.[1]).toEqual(
+      expect.arrayContaining([
+        'place:villanueva:::pais vasco',
+        null,
+        'needs_review',
+      ]),
+    );
+  });
+
+  it('uses a uniquely named region as geocoding context', async () => {
+    const { handler, geocoder, query } = createHandler({
+      localities: [],
+      regions: [{ id: 'region-1' }],
+      region: {
+        id: 'region-1',
+        name: 'Pais Vasco',
+        country: { name: 'Espana' },
+      },
+      geocode: {
+        status: 'geocoded',
+        latitude: 43.26,
+        longitude: -2.93,
+        osmType: 'relation',
+        osmId: '123',
+        aliases: [],
+      },
+    });
+
+    await handler.handleItem(
+      context({
+        geoKey: 'place:nowhere:::pais vasco',
+        city: 'Nowhere',
+        region: 'Pais Vasco',
+      }),
+    );
+
+    expect(geocoder.geocode).toHaveBeenCalledTimes(1);
+    expect(
+      (query.mock.calls as QueryCall[]).some(([sql]) =>
+        sql.includes('INSERT INTO "localities"'),
+      ),
+    ).toBe(false);
+    const upserts = upsertCalls(query);
+    expect(upserts[0]?.[1]).toEqual(
+      expect.arrayContaining(['place:nowhere:::pais vasco', null, 'resolved']),
+    );
+  });
+
+  it('requires review when the textual region is unknown or ambiguous', async () => {
+    for (const regions of [[], [{ id: 'r-1' }, { id: 'r-2' }]]) {
+      const { handler, geocoder, query } = createHandler({
+        localities: [],
+        regions,
+      });
+
+      await handler.handleItem(
+        context({
+          geoKey: 'place:nowhere:::somewhere',
+          city: 'Nowhere',
+          region: 'Somewhere',
+        }),
+      );
+
+      expect(geocoder.geocode).not.toHaveBeenCalled();
+      const upserts = upsertCalls(query);
+      expect(upserts[0]?.[1]).toEqual(
+        expect.arrayContaining([
+          'place:nowhere:::somewhere',
+          null,
+          'needs_review',
+        ]),
+      );
+    }
   });
 
   it('never opens a persistence transaction around the external call', async () => {

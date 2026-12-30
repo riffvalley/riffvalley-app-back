@@ -85,6 +85,7 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
       const city = textValue(payload['city']);
       const province = textValue(payload['province']);
       const regionId = textValue(payload['regionId']);
+      const region = textValue(payload['region']);
 
       const resolved = await this.resolveLocality(
         geoKey,
@@ -92,6 +93,7 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
         city,
         province,
         regionId,
+        region,
       );
       if (!resolved) return;
       const { locality, localityId: realId } = resolved;
@@ -200,6 +202,7 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
     city: string | null,
     province: string | null,
     regionId: string | null,
+    regionName: string | null,
   ): Promise<{ locality: Locality; localityId: string | null } | null> {
     if (localityId) {
       const locality = await this.loadLocalityById(localityId);
@@ -213,7 +216,12 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
       await this.storeNeedsReview(geoKey, null, 'EMPTY_PLACE_NAME');
       return null;
     }
-    const matches = await this.lookupLocalities(city, province, regionId);
+    const matches = await this.lookupLocalities(
+      city,
+      province,
+      regionId,
+      regionName,
+    );
     if (matches.length === 1 && matches[0]) {
       const locality = this.toLocalityEntity(matches[0]);
       return { locality, localityId: locality.id };
@@ -222,13 +230,10 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
       await this.storeNeedsReview(geoKey, null, 'LOCALITY_AMBIGUOUS');
       return null;
     }
-    if (!regionId) {
-      await this.storeNeedsReview(geoKey, null, 'LOCALITY_CONTEXT_REQUIRED');
-      return null;
-    }
-    const region = await this.dataSource
-      .getRepository(AdministrativeRegion)
-      .findOne({ where: { id: regionId }, relations: { country: true } });
+    const region =
+      regionId === null
+        ? await this.loadRegionByName(regionName)
+        : await this.loadRegionById(regionId);
     if (!region) {
       await this.storeNeedsReview(geoKey, null, 'LOCALITY_CONTEXT_REQUIRED');
       return null;
@@ -262,10 +267,11 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
     city: string,
     province: string | null,
     regionId: string | null,
+    regionName: string | null,
   ): Promise<LocalityLookupRow[]> {
     const nameKey = normalizeGeography(city);
     const provinceKey = province ? normalizeGeography(province) : null;
-    return (await this.dataSource.query(
+    const matches = (await this.dataSource.query(
       `SELECT l.id, l.name, l.name_normalized, l.province, l.province_normalized,
               l.administrative_region_id, l.latitude, l.longitude,
               l.osm_type, l.osm_id, r.name AS region_name, c.name AS country_name
@@ -277,6 +283,36 @@ export class CatalogImportGeoHandler implements AsyncJobHandler, OnModuleInit {
          AND (l.administrative_region_id = $3 OR $3 IS NULL)`,
       [nameKey, provinceKey, regionId],
     )) as LocalityLookupRow[];
+    if (regionId !== null || regionName === null || matches.length < 2) {
+      return matches;
+    }
+    const regionKey = normalizeGeography(regionName);
+    const narrowed = matches.filter(
+      (match) => normalizeGeography(match.region_name) === regionKey,
+    );
+    return narrowed.length === 1 ? narrowed : matches;
+  }
+
+  private async loadRegionById(
+    regionId: string,
+  ): Promise<AdministrativeRegion | null> {
+    return this.dataSource
+      .getRepository(AdministrativeRegion)
+      .findOne({ where: { id: regionId }, relations: { country: true } });
+  }
+
+  private async loadRegionByName(
+    regionName: string | null,
+  ): Promise<AdministrativeRegion | null> {
+    if (regionName === null) return null;
+    const rows = (await this.dataSource.query(
+      `SELECT r.id
+       FROM administrative_regions AS r
+       WHERE r.name_normalized = $1`,
+      [normalizeGeography(regionName)],
+    )) as Array<{ id: string }>;
+    if (rows.length !== 1 || !rows[0]) return null;
+    return this.loadRegionById(rows[0].id);
   }
 
   private toLocalityEntity(row: LocalityLookupRow): Locality {
