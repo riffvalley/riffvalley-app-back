@@ -70,6 +70,22 @@ La región textual solo interviene cuando **no** hay `localityId` ni
   `run.keys` (se reportan en `reusedKeys`); `outcomes` se calcula
   sobre `run.keys`.
 
+## 5b. Materialización batch de entidades (`POST /api/imports/materialize-batch`)
+
+Las entidades nuevas aprobadas por el operador tras `inspect-batch` se
+materializan con `POST /api/imports/materialize-batch` (protegido con
+`@Auth(ValidRoles.riffvalley)`; la inspección sigue siendo pública).
+Contrato: `batchId` + cuatro colecciones opcionales (`localities`, `venues`,
+`artists`, `tours`, máx. 100 ítems cada una, cada ítem con `key: UUID`
+estable). Orden: localidades → venues (por `localityId` existente o
+`localityKey` del lote) → artistas y tours en paralelo. No crea países,
+regiones ni venues genéricos. Idempotencia por recibos
+(`catalog_import_row_receipts`, `operation = 'materialize-entity'`):
+replay exacto devuelve el mismo UUID con `replayed: true`; distinto
+contenido bajo la misma key produce `IMPORT_IDEMPOTENCY_CONFLICT`.
+Detalle completo de estados, códigos y garantías en
+`docs/roadmap/events-importer-v2-entity-materialization.md` (sección 10).
+
 ## 5. Estados y auditoría
 
 Sin cambios semánticos: `pending -> processing -> created |

@@ -21,7 +21,10 @@ export type ImportReceiptResult = {
 };
 
 export type ImportRowReceiptStatus = 'processing' | 'completed';
-export type ImportReceiptOperation = 'create-event' | 'expand-lineup';
+export type ImportReceiptOperation =
+  | 'create-event'
+  | 'expand-lineup'
+  | 'materialize-entity';
 
 @Entity('catalog_import_row_receipts')
 @Index(
