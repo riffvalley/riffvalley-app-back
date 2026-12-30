@@ -1,3 +1,5 @@
+import 'reflect-metadata';
+import { plainToInstance } from 'class-transformer';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { User } from 'src/identity/auth/entities/user.entity';
 import {
@@ -6,7 +8,12 @@ import {
   CatalogImportsService,
   CatalogImportTransitionError as PersistenceTransitionError,
 } from '../../persistence/catalog-imports.service';
-import { CatalogImportsV2Controller } from '../catalog-imports-v2.controller';
+import {
+  CatalogImportsV2Controller,
+  toRowPayload,
+} from '../catalog-imports-v2.controller';
+import { AddCatalogImportRowsDto } from '../dto/import-rows.dto';
+import { hashImportPayload } from '../../persistence/helpers/canonical-json';
 import { ImportValidationService } from '../import-validation.service';
 import { CreateCatalogImportDto } from '../dto/create-import.dto';
 
@@ -446,5 +453,31 @@ describe('management endpoints', () => {
         user,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('toRowPayload', () => {
+  it('emits plain JSON so pipe-transformed lineups hash without 500s', async () => {
+    const dto = plainToInstance(AddCatalogImportRowsDto, {
+      rows: [
+        {
+          clientRowId: '11111111-1111-4111-8111-111111111111',
+          type: 'concert',
+          lineup: [{ name: 'Band', artistId: null }],
+          startDate: '2026-06-01',
+          city: 'Bilbao',
+          region: 'Pais Vasco',
+        },
+      ],
+    });
+    const row = dto.rows[0];
+    if (!row) throw new Error('unreachable');
+
+    const payload = toRowPayload(row);
+
+    expect(payload['lineup']).toEqual([{ name: 'Band', artistId: null }]);
+    expect(Object.getPrototypeOf(payload['lineup'])).toBe(Array.prototype);
+    expect(() => hashImportPayload(payload, null)).not.toThrow();
+    expect(payload['region']).toBe('Pais Vasco');
   });
 });

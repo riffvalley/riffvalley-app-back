@@ -36,16 +36,29 @@ import { CreateCatalogImportDto } from './dto/create-import.dto';
 import {
   AddCatalogImportRowsDto,
   ImportConcertRowDto,
+  ImportLineupArtistDto,
   ImportProvenanceDto,
 } from './dto/import-rows.dto';
 import { EditCatalogImportRowDto } from './dto/edit-row.dto';
 import { ListCatalogImportRowsDto } from './dto/list-rows.dto';
 
-function toRowPayload(row: ImportConcertRowDto): Record<string, unknown> {
+function toPlainLineup(
+  lineup: ImportLineupArtistDto[] | undefined,
+): Array<{ name: string; artistId: string | null }> | null {
+  if (!lineup) return null;
+  return lineup.map((entry) => ({
+    name: entry.name,
+    artistId: entry.artistId ?? null,
+  }));
+}
+
+export function toRowPayload(
+  row: ImportConcertRowDto,
+): Record<string, unknown> {
   return {
     type: row.type,
     name: row.name ?? null,
-    lineup: row.lineup ?? null,
+    lineup: toPlainLineup(row.lineup),
     startDate: row.startDate,
     endDate: row.endDate ?? null,
     city: row.city,
@@ -152,11 +165,16 @@ export class CatalogImportsV2Controller {
   ) {
     try {
       const { provenance, ...concertFields } = dto;
-      const provided = Object.fromEntries(
+      const provided: Record<string, unknown> = Object.fromEntries(
         Object.entries(concertFields).filter(
           ([, value]) => value !== undefined,
         ),
       );
+      if (Array.isArray(provided['lineup'])) {
+        provided['lineup'] = toPlainLineup(
+          provided['lineup'] as ImportLineupArtistDto[],
+        );
+      }
       const current = await this.importsService.getRow(
         id,
         clientRowId,
